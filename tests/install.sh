@@ -53,6 +53,43 @@ if linux_platform "$test_root/os-release"; then fail 'unsupported distro accepte
         || fail 'Cargo config ignores CARGO_HOME'
 )
 
+# The weekly Cargo prune is a LaunchAgent on macOS and only a hint elsewhere.
+(
+    DRY_RUN=1
+    HOME="$test_root/prune-home"
+    PLATFORM=macos
+    plist="$HOME/Library/LaunchAgents/$CARGO_PRUNE_LABEL.plist"
+    launchctl() { [[ "$1" != print ]]; }  # Nothing loaded yet.
+    install_cargo_prune > "$test_root/prune-plan"
+    grep -qF "Would write $plist" "$test_root/prune-plan" || fail 'LaunchAgent not written'
+    grep -q 'launchctl bootstrap gui/[0-9]*' "$test_root/prune-plan" || fail 'LaunchAgent not loaded'
+    if grep -q bootout "$test_root/prune-plan"; then fail 'unloaded a job that was not loaded'; fi
+
+    # Loaded with a stale plist: rewrite and reload.
+    launchctl() { true; }
+    mkdir -p "$(dirname -- "$plist")"
+    printf 'stale\n' > "$plist"
+    install_cargo_prune > "$test_root/prune-plan"
+    grep -q 'launchctl bootout' "$test_root/prune-plan" || fail 'changed LaunchAgent not reloaded'
+
+    # Loaded and current: nothing to do.
+    cargo_prune_plist > "$plist"
+    install_cargo_prune > "$test_root/prune-plan"
+    [[ ! -s "$test_root/prune-plan" ]] || fail 'current LaunchAgent changed'
+
+    PLATFORM=ubuntu
+    install_cargo_prune | grep -q 'macOS only' || fail 'non-macOS hint missing'
+)
+cargo_prune_plist > "$test_root/prune.plist"
+grep -qF "<string>$REPO_DIR/cargo/prune-targets</string>" "$test_root/prune.plist" || fail 'plist script path'
+if command -v plutil >/dev/null 2>&1; then
+    plutil -lint -s "$test_root/prune.plist" || fail 'LaunchAgent plist is invalid'
+fi
+(
+    REPO_DIR='/tmp/a&b<c>'
+    cargo_prune_plist | grep -qF '/tmp/a&amp;b&lt;c&gt;/cargo/prune-targets' || fail 'plist paths not escaped'
+)
+
 # Existing directories and broken links must be backed up, never nested into.
 BACKUP_DIR="$test_root/backups"
 mkdir -p "$test_root/source" "$test_root/destination"

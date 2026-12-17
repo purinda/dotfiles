@@ -19,7 +19,8 @@ This repository manages configuration files for **Zsh**, **Alacritty**, **Tmux**
 │   ├── catppuccin-*.toml    # Catppuccin theme flavors (Mocha, Frappe, Latte, Macchiato)
 │   └── github_light.toml    # GitHub Light theme
 ├── cargo/                   # Rust / Cargo user configuration
-│   └── config.toml          # Leaner debug builds (less debug info)
+│   ├── config.toml          # Leaner debug builds (less debug info)
+│   └── prune-targets        # Keeps target/ folders under a size limit (weekly on macOS)
 ├── git/                     # Git global configurations
 │   ├── gitconfig            # Global git settings, rich aliases, diff colors
 │   └── gitignore_global     # Global ignore rules
@@ -78,6 +79,19 @@ This repository manages configuration files for **Zsh**, **Alacritty**, **Tmux**
 - It overrides projects' `Cargo.toml` profiles on this machine only; release
   builds, CI and teammates are unaffected. For full debug info in one session,
   run `CARGO_PROFILE_DEV_DEBUG=true cargo build`.
+- `prune-targets` keeps Cargo `target/` folders in check, because Cargo never
+  removes stale build output. For each Cargo project under `~/src` (or the
+  folders given) whose `target/` exceeds 15 GB, it runs `cargo clean --workspace`,
+  which removes only the project's own crates and keeps compiled dependencies,
+  then `cargo clean` if the folder is still over the limit. Projects with a
+  build in progress are skipped, and it never installs a missing toolchain.
+  On macOS a LaunchAgent runs it every Sunday at 03:00 and logs to
+  `~/Library/Logs/cargo-prune.log`.
+
+  ```bash
+  cargo/prune-targets --dry-run              # Show what would be cleaned
+  cargo/prune-targets --limit 10G ~/work     # Other limit and folders
+  ```
 
 ---
 
@@ -119,6 +133,8 @@ Installed configuration:
 - `~/.gitignore` and `~/.gitignore_global` link to `git/gitignore_global`.
 - `~/.config/tmux` links to `tmux`.
 - `~/.cargo/config.toml` (or `$CARGO_HOME/config.toml`) links to `cargo/config.toml`.
+- On macOS, `~/Library/LaunchAgents/local.dotfiles.cargo-prune.plist` runs
+  `cargo/prune-targets` weekly; it is reloaded only when its contents change.
 - `~/.config/alacritty/alacritty.toml` imports the repository configuration and
   sets the installed Zsh executable, including Homebrew's path on Bluefin.
   Theme files are linked individually.
@@ -144,8 +160,9 @@ account's login shell or terminal preferences. To make Zsh the login shell, use
 `chsh -s "$(command -v zsh)"` where the shell is listed in `/etc/shells`; Homebrew
 shells may need administrator setup on Bluefin or macOS.
 
-Run the installer regression checks with:
+Run the regression checks with:
 
 ```bash
 bash tests/install.sh
+bash tests/prune-targets.sh
 ```

@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# Keep Cargo build folders under a size limit.
+#
+# Cargo never removes stale build output: every change of toolchain, features,
+# profile or flags adds a new set of files beside the old ones. For each Cargo
+# project under the given folders whose target/ is over the limit, this runs
+#   1. cargo clean --workspace  (the project's own crates; compiled dependencies stay)
+#   2. cargo clean              (only when still over the limit)
+# Projects with a build in progress are skipped; cargo clean itself also waits
+# for Cargo's build lock, so it never removes files from under a running build.
+#
+# Written for the Bash 3.2 that ships with macOS, which runs it from launchd.
+set -euo pipefail
+
+DEFAULT_LIMIT=15G
+DRY_RUN=0
+LIMIT_KB=0
+CARGO_BIN=""
+STATUS=0
+
+usage() {
+    printf 'Usage: %s [--dry-run] [--limit SIZE] [DIR...]\n' "$(basename -- "$0")"
+    printf 'Cleans Cargo target/ folders under each DIR (default: ~/src) that exceed SIZE\n'
+    printf '(default: %s; suffixes K, M, G, T).\n' "$DEFAULT_LIMIT"
+}
+
+log() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
+
+# Prints SIZE (for example 15G or 500M) in KiB, the unit du -k reports.
+parse_size() {
+    local value unit
+    [[ "$1" =~ ^([0-9]+)([KkMmGgTt]?)$ ]] || return 1
+    value=${BASH_REMATCH[1]}
+    unit=$(printf '%s' "${BASH_REMATCH[2]}" | tr '[:lower:]' '[:upper:]')
+    case "$unit" in
+        K|'') printf '%s\n' "$value" ;;
+        M) printf '%s\n' $(( value * 1024 )) ;;
+        G) printf '%s\n' $(( value * 1024 * 1024 )) ;;
+        T) printf '%s\n' $(( value * 1024 * 1024 * 1024 )) ;;
+    esac
+}
+
+human() {
+    awk -v kb="$1" 'BEGIN { if (kb >= 1048576) printf "%.1fG", kb / 1048576; else printf "%.0fM", kb / 1024 }'
+}
+
+# du counts hard-linked files once, as rustc links objects into several folders.
+size_kb() { du -sk -- "$1" | cut -f1; }
+
+find_cargo() {
+    local candidate
+    if command -v cargo >/dev/null 2>&1; then command -v cargo; return; fi
+    # launchd starts jobs with a minimal PATH; look where rustup installs cargo.
+    for candidate in \
+        "${CARGO_HOME:-$HOME/.cargo}/bin/cargo" \
+        "${HOMEBREW_PREFIX:-/opt/homebrew}/opt/rustup/bin/cargo" \
+        /usr/local/opt/rustup/bin/cargo \
+        /home/linuxbrew/.linuxbrew/opt/rustup/bin/cargo; do
+        if [[ -x "$candidate" ]]; then printf '%s\n' "$candidate"; return; fi
+    done
+    return 1
+}
+
+# Prints each Cargo target/ folder under $1, skipping folders that never hold one.
+find_targets() {
+    local target
+    find "$1" \( -name node_modules -o -name .git -o -name .build -o -name .pnpm-store \) -prune \
+        -o -type d -name target -prune -print0 2>/dev/null |
+        while IFS= read -r -d '' target; do
+            # Cargo writes .rustc_info.json (and usually CACHEDIR.TAG) in its target folder.
+            if [[ -f "$(dirname -- "$target")/Cargo.toml" ]] &&
+                [[ -f "$target/.rustc_info.json" || -f "$target/CACHEDIR.TAG" ]]; then
+                printf '%s\n' "$target"
+            fi
+        done
+}
+
+# True while any process holds one of Cargo's build locks in the target folder.
+build_in_progress() {
+    local lock locks=()
+    command -v lsof >/dev/null 2>&1 || return 1
+    while IFS= read -r -d '' lock; do locks+=("$lock"); done < <(
+        find "$1" -maxdepth 3 -type f \
+            \( -name .cargo-lock -o -name .cargo-build-lock -o -name .cargo-artifact-lock \) -print0
+    )
+    (( ${#locks[@]} )) || return 1
+    lsof -t -- "${locks[@]}" >/dev/null 2>&1
+}
+
+# Runs cargo clean in the project, with its pinned toolchain but never installing one.
+cargo_clean() {
+    local project=$1
+    shift
+    (cd -- "$project" && RUSTUP_AUTO_INSTALL=0 "$CARGO_BIN" clean --quiet "$@" </dev/null)
+}
+
+prune_target() {
+    local target=$1 project size
+    project=$(dirname -- "$target")
+    size=$(size_kb "$target")
+    if (( size <= LIMIT_KB )); then
+        log "$project: $(human "$size"), within limit"
+        return
+    fi
+    if build_in_progress "$target"; then
+        log "$project: $(human "$size"), build in progress; skipped"
+        return
+    fi
+    if (( DRY_RUN )); then
+        log "$project: $(human "$size") over limit; would run cargo clean --workspace, then cargo clean if still over"
+        return
+    fi
+    log "$project: $(human "$size") over limit; cleaning the workspace's own crates"
+    if ! cargo_clean "$project" --workspace; then
+        log "$project: cargo clean --workspace failed"
+        STATUS=1
+    fi
+    size=$(size_kb "$target")
+    if (( size > LIMIT_KB )); then
+        log "$project: still $(human "$size"); cleaning everything"
+        if ! cargo_clean "$project"; then
+            log "$project: cargo clean failed"
+            STATUS=1
+            return
+        fi
+        [[ -d "$target" ]] && size=$(size_kb "$target") || size=0
+    fi
+    log "$project: now $(human "$size")"
+}
+
+main() {
+    local limit=$DEFAULT_LIMIT root target roots=()
+    while (( $# )); do
+        case "$1" in
+            --dry-run) DRY_RUN=1 ;;
+            --limit)
+                (( $# > 1 )) || { usage >&2; return 2; }
+                limit=$2
+                shift
+                ;;
+            -h|--help) usage; return ;;
+            -*) usage >&2; return 2 ;;
+            *) roots+=("$1") ;;
+        esac
+        shift
+    done
+    LIMIT_KB=$(parse_size "$limit") || { printf 'Invalid size: %s\n' "$limit" >&2; return 2; }
+    (( ${#roots[@]} )) || roots=("$HOME/src")
+    CARGO_BIN=$(find_cargo) || { printf 'cargo not found on PATH or in rustup locations\n' >&2; return 1; }
+    # cargo clean asks rustc for target details; rustup keeps both proxies together.
+    PATH="$(dirname -- "$CARGO_BIN"):$PATH"
+    export PATH
+    if ! command -v lsof >/dev/null 2>&1; then
+        log "lsof not found; builds in progress are not skipped (cargo clean still waits for them)"
+    fi
+    for root in "${roots[@]}"; do
+        [[ -d "$root" ]] || { log "$root: not a folder; skipped"; STATUS=1; continue; }
+        while IFS= read -r target; do
+            prune_target "$target"
+        done < <(find_targets "$root" | sort)
+    done
+    return "$STATUS"
+}
+
+main "$@"
