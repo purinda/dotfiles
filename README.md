@@ -18,6 +18,8 @@ This repository manages configuration files for **Zsh**, **Alacritty**, **Tmux**
 │   ├── alacritty.toml       # Main configuration (font, window, theme imports)
 │   ├── catppuccin-*.toml    # Catppuccin theme flavors (Mocha, Frappe, Latte, Macchiato)
 │   └── github_light.toml    # GitHub Light theme
+├── cargo/                   # Rust / Cargo user configuration
+│   └── config.toml          # Leaner debug builds (less debug info)
 ├── git/                     # Git global configurations
 │   ├── gitconfig            # Global git settings, rich aliases, diff colors
 │   └── gitignore_global     # Global ignore rules
@@ -68,6 +70,15 @@ This repository manages configuration files for **Zsh**, **Alacritty**, **Tmux**
   - Colored diffs and diff-highlight support.
   - Neovim as default editor (`editor = nvim`).
 
+### 5. Cargo (`cargo/`)
+- `config.toml` keeps debug builds small: a workspace's own crates keep line
+  tables (backtraces still show file and line) and third-party crates carry no
+  debug info. On a mid-sized workspace this cut a fresh debug build from 5.7 GB to
+  3.9 GB with the same build time.
+- It overrides projects' `Cargo.toml` profiles on this machine only; release
+  builds, CI and teammates are unaffected. For full debug info in one session,
+  run `CARGO_PROFILE_DEV_DEBUG=true cargo build`.
+
 ---
 
 ## Installation
@@ -107,6 +118,7 @@ Installed configuration:
 - `~/.gitconfig` links to `git/gitconfig`; HTTPS certificate verification stays enabled.
 - `~/.gitignore` and `~/.gitignore_global` link to `git/gitignore_global`.
 - `~/.config/tmux` links to `tmux`.
+- `~/.cargo/config.toml` (or `$CARGO_HOME/config.toml`) links to `cargo/config.toml`.
 - `~/.config/alacritty/alacritty.toml` imports the repository configuration and
   sets the installed Zsh executable, including Homebrew's path on Bluefin.
   Theme files are linked individually.

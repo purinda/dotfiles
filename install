@@ -165,6 +165,7 @@ install_configs() {
     link_file "$REPO_DIR/git/gitignore_global" "$HOME/.gitignore"
     link_file "$REPO_DIR/git/gitignore_global" "$HOME/.gitignore_global"
     link_file "$REPO_DIR/tmux" "$HOME/.config/tmux"
+    link_file "$REPO_DIR/cargo/config.toml" "${CARGO_HOME:-$HOME/.cargo}/config.toml"
     # Never create the old dangling ~/bin symlink when the repo has no bin/.
     if [[ -d "$REPO_DIR/bin" ]]; then link_file "$REPO_DIR/bin" "$HOME/bin"; fi
     if [[ -L "$HOME/.config/alacritty" ]]; then

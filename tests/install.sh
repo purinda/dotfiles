@@ -39,6 +39,20 @@ if linux_platform "$test_root/os-release"; then fail 'unsupported distro accepte
     grep -q 'Setting up dotfiles for macos' "$test_root/macos-plan" || fail 'Darwin detection'
 )
 
+# Cargo's user configuration is linked into CARGO_HOME, which defaults to ~/.cargo.
+(
+    DRY_RUN=1
+    HOME="$test_root/home"
+    unset CARGO_HOME
+    install_configs > "$test_root/cargo-plan"
+    grep -qF "ln -s $REPO_DIR/cargo/config.toml $HOME/.cargo/config.toml" "$test_root/cargo-plan" \
+        || fail 'Cargo config not linked into ~/.cargo'
+    CARGO_HOME="$test_root/cargo-home"
+    install_configs > "$test_root/cargo-plan"
+    grep -qF "ln -s $REPO_DIR/cargo/config.toml $CARGO_HOME/config.toml" "$test_root/cargo-plan" \
+        || fail 'Cargo config ignores CARGO_HOME'
+)
+
 # Existing directories and broken links must be backed up, never nested into.
 BACKUP_DIR="$test_root/backups"
 mkdir -p "$test_root/source" "$test_root/destination"
