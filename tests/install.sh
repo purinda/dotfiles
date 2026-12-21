@@ -5,6 +5,10 @@ source "$REPO/install"
 test_root=$(mktemp -d)
 trap 'rm -rf -- "$test_root"' EXIT
 
+# Never pick up profile paths from the invoking session.
+export HOME="$test_root/home"
+unset CODEX_HOME CLAUDE_CONFIG_DIR CARGO_HOME
+
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 assert_platform() {
     printf '%s\n' "$2" > "$test_root/os-release"
@@ -37,6 +41,49 @@ if linux_platform "$test_root/os-release"; then fail 'unsupported distro accepte
     uname() { printf 'Darwin\n'; }
     main --dry-run --skip-packages > "$test_root/macos-plan"
     grep -q 'Setting up dotfiles for macos' "$test_root/macos-plan" || fail 'Darwin detection'
+)
+
+# Check both profiles before replacing either. No personal settings or backups.
+(
+    HOME="$test_root/user with spaces"
+    unset CODEX_HOME CLAUDE_CONFIG_DIR
+    codex="$HOME/.codex/AGENTS.md"
+    claude="$HOME/.claude/CLAUDE.md"
+    rules="$REPO_DIR/agents/AGENTS.md"
+    DRY_RUN=1
+    install_agent_rules > "$test_root/agents-plan"
+    grep -q 'AGENTS.md' "$test_root/agents-plan" || fail 'agent links missing from plan'
+    [[ ! -e "$HOME" ]] || fail 'agent dry run created a directory'
+
+    DRY_RUN=0
+    install_agent_rules
+    [[ -L "$codex" && "$codex" -ef "$rules" ]] || fail 'Codex instructions'
+    [[ -L "$claude" && "$claude" -ef "$rules" ]] || fail 'Claude instructions'
+    install_agent_rules
+
+    # Before dotfiles managed these profiles, Claude linked to a real Codex file.
+    rm "$codex" "$claude"
+    cat "$rules" > "$codex"
+    ln -s ../.codex/AGENTS.md "$claude"
+    install_agent_rules
+    [[ -L "$codex" && "$claude" -ef "$rules" ]] || fail 'linked profile migration'
+    [[ "$(readlink "$claude")" == ../.codex/AGENTS.md ]] || fail 'working Claude link replaced'
+    [[ -z "$BACKUP_DIR" ]] || fail 'agent migration created a backup'
+
+    CODEX_HOME="$test_root/codex"
+    CLAUDE_CONFIG_DIR="$test_root/claude"
+    mkdir -p "$CLAUDE_CONFIG_DIR"
+    printf 'local edits\n' > "$CLAUDE_CONFIG_DIR/CLAUDE.md"
+    if install_agent_rules 2>/dev/null; then fail 'accepted a conflicting profile'; fi
+    [[ ! -e "$CODEX_HOME" ]] || fail 'changed Codex before checking Claude'
+    [[ "$(cat "$CLAUDE_CONFIG_DIR/CLAUDE.md")" == 'local edits' ]] || fail 'lost local edits'
+    rm "$CLAUDE_CONFIG_DIR/CLAUDE.md"
+    ln -s missing "$CLAUDE_CONFIG_DIR/CLAUDE.md"
+    if install_agent_rules 2>/dev/null; then fail 'overwrote broken link'; fi
+    rm "$CLAUDE_CONFIG_DIR/CLAUDE.md"
+    install_agent_rules
+    [[ "$CODEX_HOME/AGENTS.md" -ef "$rules" && "$CLAUDE_CONFIG_DIR/CLAUDE.md" -ef "$rules" ]] \
+        || fail 'custom agent config locations'
 )
 
 # Cargo's user configuration is linked into CARGO_HOME, which defaults to ~/.cargo.

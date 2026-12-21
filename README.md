@@ -6,7 +6,7 @@ Personal configuration files and shell environment optimized for macOS and Linux
 
 ## Overview
 
-This repository manages configuration files for **Zsh**, **Alacritty**, **Tmux**, **Git**, and **Neovim**, with a modular architecture that separates concerns and supports cross-platform setups (macOS / Linux).
+This repository manages configuration files for **Zsh**, **Alacritty**, **Tmux**, **Git**, **Neovim**, **Claude Code** and **Codex**, with a modular architecture that separates concerns and supports cross-platform setups (macOS / Linux).
 
 ---
 
@@ -14,6 +14,7 @@ This repository manages configuration files for **Zsh**, **Alacritty**, **Tmux**
 
 ```text
 .dotfiles/
+├── agents/AGENTS.md         # Shared Codex and Claude Code instructions
 ├── alacritty/               # Alacritty terminal emulator configuration
 │   ├── alacritty.toml       # Main configuration (font, window, theme imports)
 │   ├── catppuccin-*.toml    # Catppuccin theme flavors (Mocha, Frappe, Latte, Macchiato)
@@ -93,6 +94,19 @@ This repository manages configuration files for **Zsh**, **Alacritty**, **Tmux**
   cargo/prune-targets --limit 10G ~/work     # Other limit and folders
   ```
 
+### 6. Coding agents (`agents/AGENTS.md`)
+
+Edit `agents/AGENTS.md` once for both tools. The installer links
+`~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md` to this file on macOS and Linux.
+It respects `CODEX_HOME` and `CLAUDE_CONFIG_DIR`. An existing Claude link to
+the Codex file continues to work. Start fresh sessions after changing the rules.
+
+The installer checks both files before linking either. It accepts matching
+files and the previous shared version from before the simulator rule. It stops
+on other local changes or unexpected links so you can review them first.
+Agent profiles are never backed up automatically. Only the shared Markdown
+file belongs in this public repo. Keep credentials and local settings out of it.
+
 ---
 
 ## Installation
@@ -120,7 +134,8 @@ Regular, Bold, Italic, and Bold Italic variants of **MesloLGS Nerd Font** and
 **MesloLGS Nerd Font Mono**. Meslo is pinned to Nerd Fonts v3.5.1; override with
 `NERD_FONTS_VERSION=vX.Y.Z ./install` to select another release.
 
-Existing files, directories, and conflicting symlinks are moved into a unique
+Except for the agent profiles described above, existing files, directories and
+conflicting symlinks are moved into a unique
 `~/.dotfiles-backup-<timestamp>-<random>/` directory before replacement.
 Rerunning keeps matching links and generated configuration in place, skips
 already installed font releases, and never appends duplicate prompt lines or

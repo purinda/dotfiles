@@ -157,6 +157,42 @@ install_fonts() (
     if [[ "$PLATFORM" != macos ]]; then run fc-cache -f "$font_dir"; fi
 )
 
+# A single tracked prompt for both tools. Unlike ordinary dotfiles, don't
+# move a locally edited profile to a backup or replace an unrelated symlink.
+install_agent_rules() {
+    local source="$REPO_DIR/agents/AGENTS.md" profile digest
+    local codex="${CODEX_HOME:-$HOME/.codex}/AGENTS.md"
+    local claude="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md"
+    local previous=c5100f4636529f440802f39d9974f8cc39774188ded4b81552f69c29f35651bc
+    [[ -f "$source" ]] || { printf 'Missing instructions: %s\n' "$source" >&2; return 1; }
+
+    # Check both before changing either. Accept the original Claude -> Codex
+    # link and the exact pre-dotfiles profile that predates the simulator rule.
+    for profile in "$codex" "$claude"; do
+        if [[ ! -e "$profile" && ! -L "$profile" ]]; then continue; fi
+        if [[ -L "$profile" ]]; then
+            if [[ "$profile" -ef "$source" ]]; then continue; fi
+            if [[ "$profile" == "$claude" && "$claude" -ef "$codex" ]]; then continue; fi
+        elif [[ -f "$profile" ]]; then
+            if cmp -s "$source" "$profile"; then continue; fi
+            if command -v sha256sum >/dev/null; then
+                digest=$(sha256sum < "$profile")
+            else
+                digest=$(shasum -a 256 < "$profile")
+            fi
+            if [[ "${digest%% *}" == "$previous" ]]; then continue; fi
+        fi
+        printf 'Agent settings conflict at %s. Review and merge your changes before retrying.\n' "$profile" >&2
+        return 1
+    done
+    for profile in "$codex" "$claude"; do
+        # Existing links either resolve to the source or follow the Codex link.
+        if [[ -L "$profile" ]]; then continue; fi
+        (umask 077; run mkdir -p "$(dirname -- "$profile")") || return 1
+        run ln -sf "$source" "$profile" || return 1
+    done
+}
+
 install_configs() {
     local zsh_bin theme
     if (( DRY_RUN )); then zsh_bin='(installed Zsh path)'; else zsh_bin=$(command -v zsh); fi
@@ -283,6 +319,7 @@ main() {
         done
         if [[ "$PLATFORM" != macos ]]; then command -v fc-cache >/dev/null; fi
     fi
+    install_agent_rules || return 1
     install_prompt
     install_fonts
     install_configs
