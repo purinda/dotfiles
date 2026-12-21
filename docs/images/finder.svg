@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 284" width="980" height="284" role="img" aria-labelledby="title desc">
+  <title id="title">Open two files from Finder in Neovim</title>
+  <desc id="desc">Finder mockup with two Python files selected. Open With, Neovim opens one Terminal window with a separate tab for each file.</desc>
+  <rect width="980" height="284" rx="16" fill="#14141f"/>
+  <g font-family="system-ui, sans-serif" font-size="17" fill="#e6e9fa">
+    <text x="28" y="37" font-weight="bold">Finder</text>
+    <text x="502" y="37" font-weight="bold">Terminal</text>
+    <g stroke="#47485f">
+      <rect x="28" y="57" width="396" height="200" rx="12" fill="#232435"/>
+      <rect x="502" y="57" width="450" height="200" rx="12" fill="#1e1e2e"/>
+    </g>
+    <g fill="#b8c0df" font-size="15">
+      <text x="48" y="87">src</text>
+      <text x="524" y="87">Neovim</text>
+    </g>
+    <path d="M28 101H424 M502 101H952" stroke="#47485f"/>
+    <rect x="40" y="114" width="372" height="66" rx="6" fill="#364f7e"/>
+    <text x="54" y="139">app.py</text>
+    <text x="54" y="169">routes.py</text>
+    <rect x="182" y="143" width="145" height="97" rx="9" stroke="#63667e" fill="#303144"/>
+    <text x="197" y="169">Open</text>
+    <rect x="187" y="179" width="135" height="31" rx="5" fill="#2461ba"/>
+    <text x="197" y="201">Open With</text>
+    <path d="M303 190l5 5-5 5" fill="none" stroke="#fff" stroke-width="2"/>
+    <rect x="320" y="174" width="115" height="41" rx="7" fill="#303144" stroke="#63667e"/>
+    <rect x="325" y="179" width="105" height="31" rx="5" fill="#2461ba"/>
+    <text x="341" y="201">Neovim</text>
+    <path d="M444 157h38m-9-9 9 9-9 9" stroke="#89dceb" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <g font-family="monospace" font-size="16">
+      <path d="M503 102h448v34H503z" fill="#313244"/>
+      <path d="M503 102h108v34H503z" fill="#45475a"/>
+      <text x="526" y="125">app.py</text>
+      <text x="632" y="125" fill="#bac2de">routes.py</text>
+      <path d="M659 136v120" stroke="#585b70"/>
+      <text x="520" y="164" fill="#89dceb">src/</text>
+      <text x="520" y="191">| app.py</text>
+      <text x="520" y="218">| routes.py</text>
+      <text x="678" y="164"><tspan fill="#cba6f7">from</tspan> routes <tspan fill="#cba6f7">import</tspan> home</text>
+      <text x="678" y="218"><tspan fill="#cba6f7">print</tspan>(home())</text>
+    </g>
+  </g>
+</svg>

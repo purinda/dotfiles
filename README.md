@@ -1,225 +1,242 @@
 # Dotfiles
 
-Personal configuration files and shell environment optimized for macOS and Linux.
+A Zsh and Neovim setup for **macOS, Bluefin and Ubuntu**. One installer sets up
+the shell, terminal, editor, Git, Cargo and shared instructions for Codex and
+Claude Code.
 
----
+[macOS](#macos) · [Bluefin](#bluefin) · [Ubuntu](#ubuntu) · [Editor shortcuts](#neovim) · [Add a platform](#add-a-platform)
 
-## Overview
+![Neovim editing the installer with two tabs and the coloured Netrw tree expanded to show the Neovim configuration](docs/images/neovim.png)
 
-This repository manages configuration files for **Zsh**, **Alacritty**, **Tmux**, **Git**, **Neovim**, **Claude Code** and **Codex**, with a modular architecture that separates concerns and supports cross-platform setups (macOS / Linux).
-
----
-
-## Repository Structure
-
-```text
-.dotfiles/
-├── agents/AGENTS.md         # Shared Codex and Claude Code instructions
-├── alacritty/               # Alacritty terminal emulator configuration
-│   ├── alacritty.toml       # Main configuration (font, window, theme imports)
-│   ├── catppuccin-*.toml    # Catppuccin theme flavors (Mocha, Frappe, Latte, Macchiato)
-│   └── github_light.toml    # GitHub Light theme
-├── cargo/                   # Rust / Cargo user configuration
-│   ├── config.toml          # Leaner debug builds (less debug info)
-│   └── prune-targets        # Keeps target/ folders under a size limit (weekly on macOS)
-├── git/                     # Git global configurations
-│   ├── gitconfig            # Global git settings, rich aliases, diff colors
-│   └── gitignore_global     # Global ignore rules
-├── neovim/                  # Netrw file tree and macOS Finder launcher
-├── tmux/                    # Tmux configuration (based on .tmux)
-│   ├── tmux.conf            # Core tmux configuration
-│   └── tmux.conf.local      # Local customizations & status bar settings
-├── zshrc                    # Main Zsh startup script & Powerlevel10k integration
-├── zshrc.d/                 # Modular Zsh scripts
-│   ├── alias.sh             # Common aliases (Docker/Podman, git, eza, bat, btop)
-│   ├── completions.sh       # Shell completions (ngrok, etc.)
-│   ├── fn.sh                # Utility functions (archive extraction, git branch parsing)
-│   ├── k8s.sh               # Kubernetes helpers (ssh-k8s)
-│   ├── nerdstorm.sh         # Platform deployment toolkit & cicd launcher resolution
-│   ├── os.sh                # OS-specific paths (Homebrew, Cargo, Anaconda, Node)
-│   └── python-venv.sh       # Python virtual environment management
-├── install                  # Automated installation and symlink script
-└── README.md                # Documentation
-```
-
----
-
-## Key Features & Modules
-
-### 1. Zsh & Shell Modules (`zshrc`, `zshrc.d/`)
-- **Theme & Prompt**: [Powerlevel10k](https://github.com/romkatv/powerlevel10k) prompt with instant-prompt initialization.
-- **`alias.sh`**:
-  - Modern CLI replacements: `ls` &rarr; `eza`, `cat` &rarr; `bat`, `top` &rarr; `btop`.
-  - Container shortcuts: Auto-detects `docker` or `podman` and aliases `c` &rarr; `compose`, `cup` &rarr; `compose up -d`, `cl` &rarr; `logs -f`, `clj` &rarr; JSON log parser.
-  - Git and system shortcuts (`g`, `gs`, `gsh`, `gd`, `gp`, `t` for tmux session attach/new).
-- **`python-venv.sh`**: Helper functions `venv-setup <path> [python_version]`, `venv-activate <path>`, and `venv-deactivate`.
-- **`k8s.sh`**: `ssh-k8s <namespace> <pod> [container]` for fast container shells.
-- **`nerdstorm.sh`**: Automatically resolves and exposes the `cicd` launcher from the platform deployment toolkit.
-- **`fn.sh`**: `ex <file>` universal archive extractor (tar, zip, bz2, 7z, gz, etc.), `noproxy`, `svndiff`.
-
-### 2. Alacritty (`alacritty/`)
-- GPU-accelerated terminal configured with **MesloLGS Nerd Font** (size 13.0).
-- Includes **Catppuccin** color schemes (defaulting to Catppuccin Mocha) with live config reloading.
-
-### 3. Tmux (`tmux/`)
-- Enhanced tmux setup with dual prefix keys (`Ctrl-b` and `Ctrl-a`).
-- Intuitive pane splitting (`-` for horizontal, `_` for vertical), vi-mode copying, and system clipboard integration (`pbcopy`, `xclip`, `wl-copy`).
-- Custom status bar and theme configuration in `tmux/tmux.conf.local`.
-
-### 4. Git (`git/`)
-- Global `gitconfig` featuring:
-  - Pretty log graphs: `git lg`, `git ll`, `git me`, `git wk`.
-  - Stage/unstage helpers: `git us`, `git usa`, `git uf`.
-  - Colored diffs and diff-highlight support.
-  - Neovim as default editor (`editor = nvim`).
-
-### 5. Cargo (`cargo/`)
-- `config.toml` keeps debug builds small: a workspace's own crates keep line
-  tables (backtraces still show file and line) and third-party crates carry no
-  debug info. On a mid-sized workspace this cut a fresh debug build from 5.7 GB to
-  3.9 GB with the same build time.
-- It overrides projects' `Cargo.toml` profiles on this machine only; release
-  builds, CI and teammates are unaffected. For full debug info in one session,
-  run `CARGO_PROFILE_DEV_DEBUG=true cargo build`.
-- `prune-targets` keeps Cargo `target/` folders in check, because Cargo never
-  removes stale build output. For each Cargo project under `~/src` (or the
-  folders given) whose `target/` exceeds 15 GB, it runs `cargo clean --workspace`,
-  which removes only the project's own crates and keeps compiled dependencies,
-  then `cargo clean` if the folder is still over the limit. Projects with a
-  build in progress are skipped, and it never installs a missing toolchain.
-  On macOS a LaunchAgent runs it every Sunday at 03:00 and logs to
-  `~/Library/Logs/cargo-prune.log`.
-
-  ```bash
-  cargo/prune-targets --dry-run              # Show what would be cleaned
-  cargo/prune-targets --limit 10G ~/work     # Other limit and folders
-  ```
-
-### 6. Coding agents (`agents/AGENTS.md`)
-
-Edit `agents/AGENTS.md` once for both tools. The installer links
-`~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md` to this file on macOS and Linux.
-It respects `CODEX_HOME` and `CLAUDE_CONFIG_DIR`. An existing Claude link to
-the Codex file continues to work. Start fresh sessions after changing the rules.
-
-The installer checks both files before linking either. It accepts matching
-files and the previous shared version from before the simulator rule. It stops
-on other local changes or unexpected links so you can review them first.
-Agent profiles are never backed up automatically. Only the shared Markdown
-file belongs in this public repo. Keep credentials and local settings out of it.
-
-### 7. Neovim
-
-On macOS, Ubuntu/Debian and Bluefin, Zsh sets `EDITOR` and `VISUAL` to the
-`nvim` executable on your PATH. Git already uses `nvim`.
-
-The installer links `neovim/init.lua` to `~/.config/nvim/init.lua`, respecting
-`XDG_CONFIG_HOME`. It skips this step if you have your own `init.lua` or
-`init.vim`. The configuration uses Neovim 0.7 or newer and the bundled Netrw
-explorer. No plugin manager is needed.
-
-Opening a file shows its directory in a tree on the left, using 25% of the
-window. Focus stays in the file. In Normal mode, **Ctrl+B** toggles the tree
-for the current tab and replaces the usual page-up shortcut (**Page Up** still
-works). Use **Ctrl+W**, then **h** to move into the tree. Press **Enter** to
-expand a folder or open a file in a new tab. Use **gt** and **gT** to switch
-to the next and previous tabs. Use **Ctrl+W**, then **l** to move from the
-tree to the editor.
-
-The tree shows coloured folder and file icons in Neovim's sign column.
-Choose a Nerd Font such as **MesloLGS Nerd Font Mono** in your terminal
-profile if you see boxes. Finder uses the Terminal app's font. To customise
-the icons, edit the filename and extension tables in `neovim/tree_icons.lua`.
-Unknown file types use a generic file icon.
-
-On macOS, the installer also builds `~/Applications/Neovim.app` with the
-Apple command line tools. The launcher opens files in Terminal using the same
-Neovim installation. Selecting multiple files opens them in tabs. The installer
-preserves any existing app at that path and leaves Finder defaults unchanged.
-
-To use it by default, select a file in Finder, press **Command-I**, choose
-**Neovim** under **Open with** and click **Change All**. Repeat for each file
-type you want. Allow Neovim to control Terminal when macOS asks on first use.
-Linux skips the launcher and leaves desktop associations unchanged.
-
----
+*Terminal capture from macOS. The sidebar takes a quarter of the window. Enter opens a file in a new tab.*
 
 ## Installation
 
-Works on **Bluefin** (including Dakota), **Ubuntu/Debian**, and **macOS**.
-The installer uses Bash, so Zsh does not need to be installed beforehand.
-Clone anywhere; paths are resolved from the installer, not the current directory:
+Start with Bash and Git. Keep the checkout in a permanent location because the
+installed configuration links back to it.
 
 ```bash
 mkdir -p ~/src
 git clone https://github.com/purinda/dotfiles.git ~/src/dotfiles
 cd ~/src/dotfiles
-./install
 ```
 
-| Platform | Package manager | Prerequisites |
+Already have a checkout? Run the commands below from its root.
+
+**Before installing**, review [the Git identity](git/gitconfig), [shell defaults](zshrc)
+and [agent instructions](agents/AGENTS.md). These are personal settings. Run
+`./install --dry-run` first to inspect the planned changes. A full install moves
+conflicting files and links to a unique `~/.dotfiles-backup-<timestamp>-<random>/`
+directory. Agent profiles, Neovim startup files and the Finder launcher have
+[separate conflict rules](#existing-configurations).
+
+| Supported OS | Package manager | Local configuration |
 | --- | --- | --- |
-| Bluefin / Bluefin Dakota | Homebrew | Bluefin's included Homebrew; no changes to the immutable system image |
-| Ubuntu / Debian | apt | sudo access for packages; upstream eza repository added only on older releases without eza |
-| macOS | Homebrew | Install Homebrew from https://brew.sh first |
+| [macOS](#macos) | Homebrew | Finder launcher, weekly Cargo cleanup, optional Homebrew tool paths |
+| [Bluefin](#bluefin) | Homebrew | User fonts and tools without modifying the immutable system image |
+| [Ubuntu](#ubuntu) | APT | Fontconfig and a `bat` wrapper for `batcat` |
 
-The installer installs Zsh, Neovim, eza, bat, btop, tmux, jq, and Git LFS;
-clones or updates Powerlevel10k with a fast-forward-only pull; and installs the
-Regular, Bold, Italic, and Bold Italic variants of **MesloLGS Nerd Font** and
-**MesloLGS Nerd Font Mono**. Meslo is pinned to Nerd Fonts v3.5.1; override with
-`NERD_FONTS_VERSION=vX.Y.Z ./install` to select another release.
+### macOS
 
-Except for the agent profiles, Neovim config and Finder launcher, existing files,
-directories and conflicting symlinks are moved into a unique
-`~/.dotfiles-backup-<timestamp>-<random>/` directory before replacement.
-Rerunning keeps matching links and generated configuration in place, skips
-already installed font releases, and never appends duplicate prompt lines or
-modifies files in this repository.
-
-Installed configuration:
-
-- `~/.zshrc` and `~/.zshrc.d` link to this repository.
-- `~/.gitconfig` links to `git/gitconfig`; HTTPS certificate verification stays enabled.
-- `~/.gitignore` and `~/.gitignore_global` link to `git/gitignore_global`.
-- `~/.config/tmux` links to `tmux`.
-- `~/.cargo/config.toml` (or `$CARGO_HOME/config.toml`) links to `cargo/config.toml`.
-- On macOS, `~/Library/LaunchAgents/local.dotfiles.cargo-prune.plist` runs
-  `cargo/prune-targets` weekly; it is reloaded only when its contents change.
-- `~/.config/alacritty/alacritty.toml` imports the repository configuration and
-  sets the installed Zsh executable, including Homebrew's path on Bluefin.
-  Theme files are linked individually.
-- `~/bin` is linked only when this repository contains a `bin/` directory.
-
-Useful options:
+**Install** [Homebrew](https://brew.sh/) and Apple's Command Line Tools first.
+The Finder launcher uses the system Python 3, AppleScript compiler and code signing tools.
 
 ```bash
-./install --dry-run        # Preview without installing packages or changing files
-./install --skip-packages  # Configure using dependencies already installed
-./install --with-ngrok     # Optional ngrok: Homebrew cask on macOS, snap on Ubuntu
-./install --editors-only   # Set up agent rules, the Neovim tree and the macOS launcher
+./install --dry-run
+./install
+exec zsh
 ```
 
-For an existing dotfiles installation, run `./install --editors-only --dry-run`
-to preview the update, then `./install --editors-only`. This uses the installed
-Neovim and skips packages, fonts, shell setup and scheduled jobs. Start a new
-Zsh session to pick up the updated editor variables from the linked `zshrc`.
+**Configure** Terminal to use **MesloLGS Nerd Font Mono**. The fonts are in
+`~/Library/Fonts/MesloNerdFont`. Run `p10k configure` to choose a prompt.
+Zsh adds installed Homebrew tools such as Node 22, the MySQL client and SQLite
+to the path. Use `./install --with-ngrok` for the optional Homebrew cask.
 
-On Bluefin, `--with-ngrok` prints the Linux download link instead of attempting
-an unsupported Homebrew cask. Docker installation is separate; the shell aliases
-prefer an existing Docker installation and fall back to Podman. User-local
-binaries stay on PATH, including rootless Docker.
+**Open files from Finder.** Select one or more files and choose **Open With → Neovim**.
+Allow the launcher to control Terminal if macOS asks. The launcher opens the
+same command-line Neovim in a new Terminal window, with one tab per file.
+To make it the default for a file type, use **Get Info → Open with → Neovim → Change All**.
 
-Start the configured shell with `exec zsh`, then run `p10k configure`.
-Select **MesloLGS Nerd Font Mono** in your terminal preferences. Alacritty already
-selects Meslo in the imported configuration. The installer does not change your
-account's login shell or terminal preferences. To make Zsh the login shell, use
-`chsh -s "$(command -v zsh)"` where the shell is listed in `/etc/shells`; Homebrew
-shells may need administrator setup on Bluefin or macOS.
+![Finder mockup showing two selected Python files opening in separate Neovim tabs in Terminal](docs/images/finder.svg)
 
-Run the regression checks with:
+*Mockup of the Finder workflow. Installing the launcher leaves file associations unchanged.*
+
+**Cargo cleanup** runs on Sundays at 03:00 through a user LaunchAgent.
+See the [cleanup policy](#cargo) and check `~/Library/Logs/cargo-prune.log` after a run.
+
+[macOS installer](platforms/macos/install.sh) · [macOS shell paths](platforms/macos/shell.zsh)
+
+### Bluefin
+
+**Install** using the Homebrew available on Bluefin, including Bluefin Dakota.
+Make sure Git, curl, unzip and `fc-cache` are available. The installer discovers
+Homebrew in `/home/linuxbrew/.linuxbrew` even when it is missing from your path.
+
+```bash
+./install --dry-run
+./install
+exec zsh
+```
+
+**Configure** your terminal to use **MesloLGS Nerd Font Mono**, then run
+`p10k configure`. Fonts go in `~/.local/share/fonts/MesloNerdFont`.
+The installer refreshes the font cache and points Alacritty at Homebrew's Zsh.
+User tools take precedence on the path. Container shortcuts use Docker when
+available and otherwise use Podman. The optional `--with-ngrok` flag prints
+the Linux download link. Run [Cargo cleanup](#cargo) manually.
+
+[Bluefin installer](platforms/bluefin/install.sh) · [Homebrew setup](platforms/homebrew.sh) · [Linux defaults](platforms/linux.sh)
+
+### Ubuntu
+
+**Install** with a user that has `sudo` access for APT. The installer uses
+Ubuntu's `eza` package when available. If APT has no candidate, it adds
+the upstream eza repository and its signing key. The editor setup requires
+Neovim 0.7 or newer.
+
+```bash
+./install --dry-run
+./install
+exec zsh
+```
+
+**Configure** your terminal to use **MesloLGS Nerd Font Mono**, then run
+`p10k configure`. The installer refreshes the font cache after installing fonts
+in `~/.local/share/fonts/MesloNerdFont`. Zsh exposes `batcat` as `bat` when
+needed. Use `./install --with-ngrok` for the optional Snap package.
+Run [Cargo cleanup](#cargo) manually.
+
+[Ubuntu installer](platforms/ubuntu/install.sh) · [Ubuntu shell settings](platforms/ubuntu/shell.zsh) · [Linux defaults](platforms/linux.sh)
+
+## Installation options
+
+| Command | What it does |
+| --- | --- |
+| `./install --dry-run` | Prints the plan without installing packages or writing configuration. |
+| `./install` | Installs dependencies and fonts, updates Powerlevel10k and configures the tools below. |
+| `./install --skip-packages` | Uses installed dependencies. Still sets up fonts, the prompt, configuration and platform services. |
+| `./install --editors-only` | Links agent rules and Neovim settings and builds the macOS launcher if absent. Skips package installation, fonts, shell setup and scheduled jobs. |
+| `./install --with-ngrok` | Runs the full install with the platform-specific ngrok option. |
+
+For an existing setup, preview just the editor changes with
+`./install --editors-only --dry-run`. Install Neovim first when using this option.
+Start new editor and coding agent sessions to pick up changes.
+
+The full install includes Zsh, Neovim, eza, bat, btop, tmux, jq and Git LFS.
+It configures Alacritty, Cargo and coding agents if you use them. Install
+those applications and your container runtime separately. The installer
+leaves your login shell and terminal preferences unchanged.
+
+The shell links are `~/.zshrc` and `~/.zshrc.d`. Git uses `~/.gitconfig`,
+`~/.gitignore` and `~/.gitignore_global`. The installer links `~/.config/tmux`
+and writes `~/.config/alacritty/alacritty.toml` with the installed Zsh path
+and an import of the shared terminal settings.
+
+### Existing configurations
+
+- **Neovim** links [init.lua](neovim/init.lua) into `~/.config/nvim/` or
+  `$XDG_CONFIG_HOME/nvim/`. An existing `init.lua`, `init.vim` or Finder app
+  stays in place. Review your own startup file if the tree does not appear.
+- **Agent instructions** are checked together before either profile changes.
+  Matching files, the recognised prior version and an existing Claude-to-Codex
+  link are accepted. Other edits or unexpected links stop setup. Review and
+  merge those changes before retrying. Keep credentials out of the repository.
+- **Other configuration** keeps matching links and generated files on reruns.
+  If setup stops, fix the reported issue and rerun the same command. Check
+  the printed backup directory for any displaced files.
+
+## Everyday use
+
+### Neovim
+
+The [Netrw tree](neovim/init.lua) follows the open file's parent directory.
+Focus starts in the editor. [Custom Lua mappings](neovim/tree_icons.lua) put
+coloured icons in the sign column without changing filenames or requiring a
+plugin manager. Unknown types use a generic file icon.
+
+| Normal mode | Action |
+| --- | --- |
+| `Ctrl+B` | Toggle the tree in the current tab. Use Page Up for the original scrolling action. |
+| `Ctrl+W`, then `h` or `l` | Move left into the tree or right into the editor. |
+| `Enter` in the tree | Expand or collapse a directory, or open a file in a new tab. |
+| `gt` / `gT` | Switch to the next or previous tab. |
+| `:q` | Quit the current file and close its sidebar when it is the last editor in that tab. |
+
+### Zsh, Alacritty and tmux
+
+[Zsh](zshrc) loads Powerlevel10k and the [shell modules](zshrc.d/).
+It sets `EDITOR` and `VISUAL` to the installed Neovim executable.
+[Alacritty](alacritty/alacritty.toml) uses Catppuccin Mocha, MesloLGS Nerd Font
+at 13 pt and live configuration reloads. The installer pins Meslo to Nerd Fonts
+v3.5.1. Set `NERD_FONTS_VERSION` to select a different release.
+
+![Zsh running tree platforms and cat platforms/bluefin/install.sh, showing the platform modules and syntax-highlighted Bash](docs/images/shell.png)
+
+*Terminal capture with a simplified prompt. The [aliases](zshrc.d/alias.sh) run eza for tree and bat for cat.*
+
+| Task | Commands |
+| --- | --- |
+| Browse files and processes | `ls`, `ll`, `tree`, `cat`, `top` |
+| Attach to tmux or start a session | `t`. The [local tmux prefix](tmux/tmux.conf.local) is `Ctrl+A`. Follow it with `-` to stack panes or `_` to put them side by side. |
+| Inspect Git changes | `gs`, `gd`, `git lg`, `git ll`. [Global Git settings](git/gitconfig) use Neovim and enable HTTPS certificate verification. |
+| Run Compose | `c` for Compose, `cup` to start services, `cl` to follow logs |
+| Work with Python | `venv-setup .venv`, `venv-activate .venv`, `venv-deactivate` |
+| Other helpers | `ex` for archives, `ssh-k8s` for a pod shell and `cicd` when the Nerdstorm toolkit is installed |
+
+### Coding agents
+
+Edit [agents/AGENTS.md](agents/AGENTS.md) once for both tools. The links
+respect `CODEX_HOME` and `CLAUDE_CONFIG_DIR`.
+
+![Diagram showing the shared AGENTS.md file used by the Codex and Claude Code profiles](docs/images/agents.svg)
+
+### Cargo
+
+[Cargo's user configuration](cargo/config.toml) keeps line tables for your
+own debug builds and omits dependency debug info. It links to
+`$CARGO_HOME/config.toml`, defaulting to `~/.cargo/config.toml`.
+For full debug information on one build, run `CARGO_PROFILE_DEV_DEBUG=true cargo build`.
+
+[prune-targets](cargo/prune-targets) checks Cargo projects under `~/src` by
+default. For a target directory over 15 GB, it first runs `cargo clean --workspace`.
+If the directory is still over the limit, it runs a full `cargo clean`.
+It skips detected builds in progress and avoids installing missing toolchains.
+
+```bash
+cargo/prune-targets --dry-run
+cargo/prune-targets --limit 10G ~/work
+```
+
+## Add a platform
+
+The [installer](install) and [Zsh startup](zshrc.d/os.sh) use the same
+[platform detector](platforms/detect.sh). A new distribution that uses the
+shared shell defaults needs two implementation files.
+
+1. Register a literal platform name in [platforms/detect.sh](platforms/detect.sh)
+   and update the supported systems message. Match specific distributions before
+   a broader family fallback.
+2. Add `platforms/<name>/install.sh`. Use [Bluefin](platforms/bluefin/install.sh)
+   as a small example. Reuse [Linux defaults](platforms/linux.sh) and
+   [Homebrew packages](platforms/homebrew.sh) when applicable. Use `run` for
+   commands that change the machine so dry runs stay safe.
+3. Only if the shell needs custom settings, add `platforms/<name>/shell.zsh`.
+   Append optional directories to `platform_paths` or define a compatibility
+   function as in [Ubuntu](platforms/ubuntu/shell.zsh). Bluefin uses the
+   shared shell defaults without a separate file.
+
+Each installer module supplies `prepare_platform`, `install_packages`,
+`install_platform_editor`, `install_platform_services`, `FONT_DIR` and
+`FONT_CACHE`. Preparation also runs for editor-only installs and must avoid
+system changes. Common links, font downloads and conflict checks stay in
+the root installer.
+
+Add detection fixtures and package-plan assertions to [the installer tests](tests/install.sh).
+Check shell behaviour in [the Zsh tests](tests/platforms.zsh). Run these checks from the repository root.
 
 ```bash
 bash tests/install.sh
+zsh -f tests/platforms.zsh
 bash tests/prune-targets.sh
 nvim --headless -u NONE -i NONE -c 'luafile tests/neovim.lua'
 ```
