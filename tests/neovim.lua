@@ -3,10 +3,12 @@
 local root = vim.fn.resolve(vim.fn.tempname())
 local first = root .. "/one folder/first file.lua"
 local second = root .. "/two/second.lua"
-vim.fn.mkdir(root .. "/one folder", "p")
+local nested = root .. "/one folder/child/third.lua"
+vim.fn.mkdir(root .. "/one folder/child", "p")
 vim.fn.mkdir(root .. "/two", "p")
 vim.fn.writefile({ "return 1" }, first)
 vim.fn.writefile({ "return 2" }, second)
+vim.fn.writefile({ "return 3" }, nested)
 
 local child = vim.fn.jobstart({
   vim.v.progpath, "--embed", "-n", "-i", "NONE", "-u", "neovim/init.lua", "-p", "--", first, second,
@@ -57,6 +59,24 @@ local function check()
   tree(second)
   request("nvim_command", "edit " .. vim.fn.fnameescape(first))
   tree(first)
+
+  -- Exercise Netrw's Enter mapping with an unsaved edit in the original tab.
+  request("nvim_set_current_line", "return 42")
+  request("nvim_command", "wincmd h")
+  local function enter(name)
+    assert(request("nvim_call_function", "search", { name .. "$", "w" }) > 0, "missing " .. name)
+    request("nvim_command", "normal \r")
+  end
+  enter("child/")
+  assert(request("nvim_eval", "tabpagenr('$')") == 1, "folder opened a tab")
+  enter("third.lua")
+  assert(request("nvim_eval", "tabpagenr('$')") == 2, "file did not open in a new tab")
+  tree(nested)
+  request("nvim_command", "tabprevious")
+  tree(first, 1)
+  request("nvim_command", "wincmd l")
+  assert(request("nvim_get_current_line") == "return 42", "lost the original edit")
+
   -- Netrw uses silent! when unmapping keys, so v:errmsg can contain a stale E31.
   local messages = request("nvim_command_output", "messages")
   assert(not messages:match("E%d+:"), messages)

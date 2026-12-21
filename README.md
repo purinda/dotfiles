@@ -122,7 +122,9 @@ Opening a file shows its directory in a tree on the left, using 25% of the
 window. Focus stays in the file. In Normal mode, **Ctrl+B** toggles the tree
 for the current tab and replaces the usual page-up shortcut (**Page Up** still
 works). Use **Ctrl+W**, then **h** to move into the tree. Press **Enter** to
-expand a folder or open a file. Use **Ctrl+W**, then **l** to return to the file.
+expand a folder or open a file in a new tab. Use **gt** and **gT** to switch
+to the next and previous tabs. Use **Ctrl+W**, then **l** to move from the
+tree to the editor.
 
 On macOS, the installer also builds `~/Applications/Neovim.app` with the
 Apple command line tools. The launcher opens files in Terminal using the same

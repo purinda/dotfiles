@@ -1,6 +1,7 @@
 -- Use the bundled explorer without changing the shell's working directory.
 vim.g.netrw_banner = 0
 vim.g.netrw_liststyle = 3
+vim.g.netrw_browse_split = 3 -- Enter opens files in a new tab.
 
 local api = vim.api
 local group = api.nvim_create_augroup("FileTree", {})
