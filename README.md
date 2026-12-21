@@ -126,6 +126,12 @@ expand a folder or open a file in a new tab. Use **gt** and **gT** to switch
 to the next and previous tabs. Use **Ctrl+W**, then **l** to move from the
 tree to the editor.
 
+The tree shows coloured folder and file icons in Neovim's sign column.
+Choose a Nerd Font such as **MesloLGS Nerd Font Mono** in your terminal
+profile if you see boxes. Finder uses the Terminal app's font. To customise
+the icons, edit the filename and extension tables in `neovim/tree_icons.lua`.
+Unknown file types use a generic file icon.
+
 On macOS, the installer also builds `~/Applications/Neovim.app` with the
 Apple command line tools. The launcher opens files in Terminal using the same
 Neovim installation. Selecting multiple files opens them in tabs. The installer

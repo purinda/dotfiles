@@ -9,6 +9,11 @@ vim.fn.mkdir(root .. "/two", "p")
 vim.fn.writefile({ "return 1" }, first)
 vim.fn.writefile({ "return 2" }, second)
 vim.fn.writefile({ "return 3" }, nested)
+vim.fn.writefile({}, root .. "/one folder/run.py")
+vim.fn.setfperm(root .. "/one folder/run.py", "rwx------")
+vim.fn.writefile({}, root .. "/one folder/Dockerfile")
+vim.fn.writefile({}, root .. "/one folder/unknown.xyz")
+vim.fn.writefile({}, root .. "/one folder/README.MD")
 
 local child = vim.fn.jobstart({
   vim.v.progpath, "--embed", "-n", "-i", "NONE", "-u", "neovim/init.lua", "-p", "--", first, second,
@@ -26,6 +31,21 @@ local function check()
     return request("nvim_eval", "v:vim_did_enter") == 1
   end), "Neovim did not start")
 
+  -- Read the signs separately from the filenames that Netrw uses for navigation.
+  local function icon(entry, glyph)
+    local buf = request("nvim_eval", "winbufnr(1)")
+    local lines = request("nvim_buf_get_lines", buf, 0, -1, false)
+    local row = vim.fn.index(lines, (entry:gsub("|", "│"))) + 1
+    if row == 0 then row = vim.fn.index(lines, entry) + 1 end
+    assert(row > 0, "missing tree entry " .. entry)
+    local signs = request("nvim_call_function", "sign_getplaced", {
+      buf, { group = "DotfilesTree", lnum = row },
+    })[1].signs
+    assert(#signs == 1, "expected one icon for " .. entry)
+    local sign = request("nvim_call_function", "sign_getdefined", { signs[1].name })[1]
+    assert(vim.trim(sign.text) == glyph and sign.texthl ~= "", "wrong icon for " .. entry)
+  end
+
   local function tree(file, focused)
     assert(request("nvim_eval", "winnr('$')") == 2, "expected a sidebar and an editor")
     assert(request("nvim_eval", "winnr()") == (focused or 2), "unexpected keyboard focus")
@@ -34,9 +54,20 @@ local function check()
     assert(request("nvim_eval", "getbufvar(winbufnr(1), 'netrw_liststyle')") == 3, "expected tree mode")
     local dir = request("nvim_eval", "getbufvar(winbufnr(1), 'netrw_curdir')")
     assert(dir == vim.fn.fnamemodify(file, ":h"), "unexpected root " .. dir)
+    icon("| " .. vim.fn.fnamemodify(file, ":t"), "")
   end
 
   tree(first)
+  icon("../", "")
+  icon("one folder/", "")
+  icon("| child/", "")
+  icon("| run.py*", "")
+  icon("| Dockerfile", "")
+  icon("| unknown.xyz", "")
+  icon("| README.MD", "")
+  local editor = request("nvim_eval", "winbufnr(2)")
+  local signs = request("nvim_call_function", "sign_getplaced", { editor, { group = "DotfilesTree" } })
+  assert(#signs[1].signs == 0, "tree icons leaked into the editor")
   request("nvim_command", "tabnext")
   tree(second)
   request("nvim_command", "tabprevious")
@@ -69,6 +100,12 @@ local function check()
   end
   enter("child/")
   assert(request("nvim_eval", "tabpagenr('$')") == 1, "folder opened a tab")
+  icon("| child/", "")
+  icon("| | third.lua", "")
+  enter("child/")
+  icon("| child/", "")
+  enter("child/")
+  icon("| child/", "")
   enter("third.lua")
   assert(request("nvim_eval", "tabpagenr('$')") == 2, "file did not open in a new tab")
   tree(nested)

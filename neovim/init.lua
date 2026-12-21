@@ -5,6 +5,9 @@ vim.g.netrw_browse_split = 3 -- Enter opens files in a new tab.
 
 local api = vim.api
 local group = api.nvim_create_augroup("FileTree", {})
+-- Resolve the installed init.lua symlink so its companion stays in the repo.
+local source = vim.fn.resolve(debug.getinfo(1, "S").source:sub(2))
+local attach_icons = dofile(vim.fn.fnamemodify(source, ":p:h") .. "/tree_icons.lua")
 
 local function tree_open()
   return vim.t.file_tree == vim.fn.win_getid(1) and vim.fn.getwinvar(1, "&filetype") == "netrw"
@@ -35,6 +38,8 @@ local function show_tree(manual)
   local editor = api.nvim_get_current_win()
   vim.cmd("25Lexplore %:p:h")
   vim.t.file_tree = vim.fn.win_getid(1)
+  -- Opening the tree inside an autocmd can skip Netrw's FileType event.
+  attach_icons(api.nvim_win_get_buf(vim.t.file_tree))
   api.nvim_set_current_win(editor)
 end
 
