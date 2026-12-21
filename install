@@ -9,7 +9,7 @@ WITH_NGROK=0
 EDITORS_ONLY=0
 BACKUP_DIR=""
 NERD_FONTS_VERSION=${NERD_FONTS_VERSION:-v3.5.1}
-CARGO_PRUNE_LABEL=local.dotfiles.cargo-prune
+source "$REPO_DIR/platforms/detect.sh"
 
 usage() {
     printf 'Usage: ./install [--dry-run] [--skip-packages] [--with-ngrok]\n       ./install --editors-only [--dry-run]\n'
@@ -23,74 +23,14 @@ run() {
     fi
 }
 
-linux_platform() {
-    local release_file=${1:-/etc/os-release} ID='' ID_LIKE='' NAME=''
-    [[ -r "$release_file" ]] || return 1
-    # os-release is a shell-compatible file provided by the operating system.
-    source "$release_file"
-    case "$ID:$NAME" in
-        *bluefin*|*Bluefin*) printf 'bluefin\n' ;;
-        ubuntu:*|debian:*) printf 'ubuntu\n' ;;
-        *)
-            case " $ID_LIKE " in
-                *' ubuntu '*|*' debian '*) printf 'ubuntu\n' ;;
-                *) return 1 ;;
-            esac
-            ;;
-    esac
-}
-
-find_brew() {
-    if command -v brew >/dev/null 2>&1; then
-        command -v brew
-    else
-        local candidate
-        for candidate in /home/linuxbrew/.linuxbrew/bin/brew /opt/homebrew/bin/brew /usr/local/bin/brew; do
-            if [[ -x "$candidate" ]]; then printf '%s\n' "$candidate"; return; fi
-        done
+load_platform() {
+    local platform_dir
+    PLATFORM=$(dotfiles_platform "$(uname -s)") || {
+        supported_platforms >&2
         return 1
-    fi
-}
-
-install_packages() {
-    local brew_bin
-    case "$PLATFORM" in
-        bluefin|macos)
-            brew_bin=$(find_brew) || {
-                printf 'Homebrew is required. Install it from https://brew.sh, then rerun ./install.\n' >&2
-                return 1
-            }
-            eval "$("$brew_bin" shellenv)"
-            run "$brew_bin" install zsh neovim eza bat btop tmux jq git-lfs
-            if (( WITH_NGROK )); then
-                if [[ "$PLATFORM" == macos ]]; then
-                    run "$brew_bin" install --cask ngrok
-                else
-                    printf 'ngrok is optional; install its Linux binary from https://ngrok.com/download.\n'
-                fi
-            fi
-            ;;
-        ubuntu)
-            run sudo apt-get update
-            run sudo apt-get install -y zsh git curl unzip fontconfig gnupg ca-certificates neovim bat btop tmux jq git-lfs
-            if (( DRY_RUN )) || apt-cache policy eza | grep -Eq 'Candidate: [0-9]'; then
-                run sudo apt-get install -y eza
-            else
-                # Older Ubuntu releases need eza's upstream apt repository.
-                run sudo install -d -m 755 /etc/apt/keyrings
-                curl -fsSL https://raw.githubusercontent.com/eza-community/eza/main/deb.asc \
-                    | gpg --dearmor | sudo tee /etc/apt/keyrings/gierens.gpg >/dev/null
-                printf 'deb [signed-by=/etc/apt/keyrings/gierens.gpg] https://deb.gierens.de stable main\n' \
-                    | sudo tee /etc/apt/sources.list.d/gierens.list >/dev/null
-                run sudo chmod 644 /etc/apt/keyrings/gierens.gpg /etc/apt/sources.list.d/gierens.list
-                run sudo apt-get update
-                run sudo apt-get install -y eza
-            fi
-            if (( WITH_NGROK )); then
-                run sudo snap install ngrok
-            fi
-            ;;
-    esac
+    }
+    platform_dir="$REPO_DIR/platforms/$PLATFORM"
+    source "$platform_dir/install.sh"
 }
 
 backup_existing() {
@@ -137,9 +77,7 @@ install_prompt() {
 }
 
 install_fonts() (
-    local font_dir temp_dir
-    if [[ "$PLATFORM" == macos ]]; then font_dir="$HOME/Library/Fonts/MesloNerdFont";
-    else font_dir="$HOME/.local/share/fonts/MesloNerdFont"; fi
+    local font_dir="$FONT_DIR" temp_dir
     if [[ ! -f "$font_dir/.version" || "$(cat "$font_dir/.version")" != "$NERD_FONTS_VERSION" ]]; then
         if (( DRY_RUN )); then
             printf 'Would install Meslo Nerd Font %s in %s\n' "$NERD_FONTS_VERSION" "$font_dir"
@@ -155,7 +93,7 @@ install_fonts() (
             trap - EXIT
         fi
     fi
-    if [[ "$PLATFORM" != macos ]]; then run fc-cache -f "$font_dir"; fi
+    if (( FONT_CACHE )); then run fc-cache -f "$font_dir"; fi
 )
 
 # A single tracked prompt for both tools. Unlike ordinary dotfiles, don't
@@ -213,13 +151,7 @@ install_neovim_config() {
 install_editors() {
     install_agent_rules || return 1
     install_neovim_config || return 1
-    [[ "$PLATFORM" == macos ]] || return 0
-    local app="$HOME/Applications/Neovim.app"
-    if [[ -e "$app" || -L "$app" ]]; then
-        printf 'Keeping existing %s\n' "$app"
-        return 0
-    fi
-    run /usr/bin/python3 "$REPO_DIR/neovim/install-launcher.py"
+    install_platform_editor
 }
 
 install_configs() {
@@ -250,74 +182,6 @@ args = [\"-l\"]"
     done
 }
 
-xml_escape() {
-    printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
-}
-
-# launchd job that runs cargo/prune-targets with the Bash that ships with macOS,
-# every Sunday at 03:00 (or at the next wake if the Mac was asleep).
-cargo_prune_plist() {
-    local script log
-    script=$(xml_escape "$REPO_DIR/cargo/prune-targets")
-    log=$(xml_escape "$HOME/Library/Logs/cargo-prune.log")
-    cat <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>Label</key>
-    <string>$CARGO_PRUNE_LABEL</string>
-    <key>ProgramArguments</key>
-    <array>
-        <string>/bin/bash</string>
-        <string>$script</string>
-    </array>
-    <key>StartCalendarInterval</key>
-    <dict>
-        <key>Weekday</key>
-        <integer>0</integer>
-        <key>Hour</key>
-        <integer>3</integer>
-        <key>Minute</key>
-        <integer>0</integer>
-    </dict>
-    <key>EnvironmentVariables</key>
-    <dict>
-        <key>PATH</key>
-        <string>/usr/bin:/bin:/usr/sbin:/sbin</string>
-    </dict>
-    <key>ProcessType</key>
-    <string>Background</string>
-    <key>LowPriorityIO</key>
-    <true/>
-    <key>Nice</key>
-    <integer>10</integer>
-    <key>StandardOutPath</key>
-    <string>$log</string>
-    <key>StandardErrorPath</key>
-    <string>$log</string>
-</dict>
-</plist>
-EOF
-}
-
-install_cargo_prune() {
-    local plist="$HOME/Library/LaunchAgents/$CARGO_PRUNE_LABEL.plist" content domain loaded=0
-    if [[ "$PLATFORM" != macos ]]; then
-        printf 'Weekly Cargo build pruning is scheduled on macOS only; run %s by hand elsewhere.\n' \
-            "$REPO_DIR/cargo/prune-targets"
-        return
-    fi
-    content=$(cargo_prune_plist)
-    domain="gui/$(id -u)"
-    if launchctl print "$domain/$CARGO_PRUNE_LABEL" >/dev/null 2>&1; then loaded=1; fi
-    if (( loaded )) && [[ -f "$plist" && ! -L "$plist" && "$(cat "$plist")" == "$content" ]]; then return; fi
-    write_config "$plist" "$content"
-    # Reload so a changed schedule or script path takes effect.
-    if (( loaded )); then run launchctl bootout "$domain/$CARGO_PRUNE_LABEL"; fi
-    run launchctl bootstrap "$domain" "$plist"
-}
-
 main() {
     while (( $# )); do
         case "$1" in
@@ -330,19 +194,11 @@ main() {
         esac
         shift
     done
-    case "$(uname -s)" in
-        Darwin) PLATFORM=macos ;;
-        Linux) PLATFORM=$(linux_platform) || { printf 'Supported Linux systems: Bluefin and Ubuntu/Debian.\n' >&2; return 1; } ;;
-        *) printf 'Supported systems: Bluefin, Ubuntu/Debian, and macOS.\n' >&2; return 1 ;;
-    esac
+    load_platform || return 1
     printf 'Setting up dotfiles for %s\n' "$PLATFORM"
     if (( EDITORS_ONLY && WITH_NGROK )); then usage >&2; return 1; fi
-    if (( ! SKIP_PACKAGES && ! EDITORS_ONLY )); then
-        install_packages
-    elif [[ "$PLATFORM" == bluefin || "$PLATFORM" == macos ]]; then
-        local brew_bin
-        if brew_bin=$(find_brew); then eval "$("$brew_bin" shellenv)"; fi
-    fi
+    prepare_platform
+    if (( ! SKIP_PACKAGES && ! EDITORS_ONLY )); then install_packages; fi
     install_editors || return 1
     if (( EDITORS_ONLY )); then return 0; fi
     if (( ! DRY_RUN )); then
@@ -350,12 +206,12 @@ main() {
         for tool in zsh git curl unzip; do
             command -v "$tool" >/dev/null || { printf 'Missing dependency: %s\n' "$tool" >&2; return 1; }
         done
-        if [[ "$PLATFORM" != macos ]]; then command -v fc-cache >/dev/null; fi
+        if (( FONT_CACHE )); then command -v fc-cache >/dev/null; fi
     fi
     install_prompt
     install_fonts
     install_configs
-    install_cargo_prune
+    install_platform_services
     printf 'Done. Start Zsh with: exec zsh\nThen run p10k configure and select MesloLGS Nerd Font Mono in your terminal settings.\n'
 }
 

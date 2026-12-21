@@ -21,29 +21,48 @@ assert_platform ubuntu $'ID=linuxmint\nNAME="Linux Mint"\nID_LIKE="ubuntu debian
 printf 'ID=arch\nNAME="Arch Linux"\n' > "$test_root/os-release"
 if linux_platform "$test_root/os-release"; then fail 'unsupported distro accepted'; fi
 
-# Platform package branches: stub execution so no packages or system files change.
+# Exercise the real dispatcher with stub kernels, release metadata and Homebrew.
 (
-    DRY_RUN=1
-    find_brew() { printf 'brew\n'; }
+    uname() { printf 'Linux\n'; }
+    linux_platform() { printf 'bluefin\n'; }
     brew() { [[ "$1" == shellenv ]]; }
-    PLATFORM=bluefin
-    install_packages > "$test_root/bluefin-commands"
+    main --dry-run --with-ngrok > "$test_root/bluefin-commands"
     grep -q 'brew install zsh' "$test_root/bluefin-commands" || fail 'Bluefin missing Homebrew'
-    if grep -Eq 'apt|rpm-ostree|dnf|snap' "$test_root/bluefin-commands"; then fail 'Bluefin system mutation'; fi
-    PLATFORM=macos
-    WITH_NGROK=1
-    install_packages > "$test_root/macos-commands"
-    grep -q 'brew install --cask ngrok' "$test_root/macos-commands" || fail 'macOS ngrok'
-    PLATFORM=ubuntu
-    install_packages > "$test_root/ubuntu-commands"
+    grep -q 'Linux binary' "$test_root/bluefin-commands" || fail 'Bluefin ngrok hint'
+    if grep -Eq 'apt-get|rpm-ostree|dnf|snap|--cask' "$test_root/bluefin-commands"; then fail 'Bluefin system mutation'; fi
+)
+(
+    uname() { printf 'Linux\n'; }
+    linux_platform() { printf 'ubuntu\n'; }
+    main --dry-run --with-ngrok > "$test_root/ubuntu-commands"
     grep -q 'apt-get install -y zsh' "$test_root/ubuntu-commands" || fail 'Ubuntu apt'
     grep -q 'sudo snap install ngrok' "$test_root/ubuntu-commands" || fail 'Ubuntu ngrok'
+    if grep -q 'brew install' "$test_root/ubuntu-commands"; then fail 'Ubuntu used Homebrew'; fi
+)
+for distro in bluefin ubuntu; do
+    plan="$test_root/$distro-commands"
+    grep -q '.local/share/fonts/MesloNerdFont' "$plan" || fail "$distro font path"
+    grep -q 'fc-cache -f' "$plan" || fail "$distro font cache"
+    grep -q 'macOS only' "$plan" || fail "$distro missing manual pruning hint"
+    if grep -Eq 'launchctl|install-launcher.py|Library/Fonts' "$plan"; then fail "$distro used Apple tools"; fi
+done
+(
     uname() { printf 'Darwin\n'; }
+    brew() { [[ "$1" == shellenv ]]; }
+    main --dry-run --with-ngrok > "$test_root/macos-commands"
+    grep -q 'brew install --cask ngrok' "$test_root/macos-commands" || fail 'macOS ngrok'
     main --dry-run --skip-packages > "$test_root/macos-plan"
     grep -q 'Setting up dotfiles for macos' "$test_root/macos-plan" || fail 'Darwin detection'
+    grep -q 'Library/Fonts/MesloNerdFont' "$test_root/macos-plan" || fail 'macOS font path'
+    if grep -Eq 'brew install|fc-cache' "$test_root/macos-plan"; then fail 'macOS skip-packages'; fi
     grep -q 'neovim/install-launcher.py' "$test_root/macos-plan" || fail 'full install skips launcher'
     grep -q 'neovim/init.lua' "$test_root/macos-plan" || fail 'full install skips Neovim config'
     grep -q 'agents/AGENTS.md' "$test_root/macos-plan" || fail 'full install skips agent rules'
+)
+(
+    uname() { printf 'Unsupported\n'; }
+    if main --editors-only 2>/dev/null; then fail 'unsupported system accepted'; fi
+    [[ ! -e "$HOME" ]] || fail 'dry runs or unsupported system changed HOME'
 )
 
 # Check both profiles before replacing either. No personal settings or backups.
@@ -115,9 +134,8 @@ if linux_platform "$test_root/os-release"; then fail 'unsupported distro accepte
 # Only macOS builds a Finder app. The focused path skips unrelated installers.
 (
     HOME="$test_root/mac-editor"
-    find_brew() { return 1; }
     uname() { printf 'Darwin\n'; }
-    install_packages() { fail 'focused setup tried to install packages'; }
+    brew() { [[ "$1" == shellenv ]] || fail 'focused setup tried to install packages'; }
     install_prompt() { fail 'focused setup touched Powerlevel10k'; }
     main --editors-only --dry-run > "$test_root/launcher-plan"
     grep -q 'neovim/install-launcher.py' "$test_root/launcher-plan" || fail 'launcher missing'
@@ -136,7 +154,7 @@ for distro in ubuntu bluefin; do
         HOME="$test_root/$distro-editor"
         uname() { printf 'Linux\n'; }
         linux_platform() { printf '%s\n' "$distro"; }
-        find_brew() { return 1; }
+        brew() { [[ "$1" == shellenv ]] || fail 'focused setup installed packages'; }
         main --editors-only > "$test_root/$distro-log"
         [[ "$HOME/.claude/CLAUDE.md" -ef "$REPO_DIR/agents/AGENTS.md" ]] || fail "$distro rules"
         [[ "$HOME/.config/nvim/init.lua" -ef "$REPO_DIR/neovim/init.lua" ]] || fail "$distro Neovim link"
@@ -152,7 +170,7 @@ if [[ "$(uname -s)" == Darwin ]]; then
         mkdir -p "$HOME/bin with spaces"
         ln -s /usr/bin/true "$HOME/bin with spaces/nvim"
         export PATH="$HOME/bin with spaces:$PATH"
-        PLATFORM=macos
+        load_platform
         install_editors > "$test_root/launcher-log"
         app="$HOME/Applications/Neovim.app"
         codesign --verify --strict "$app"
@@ -181,10 +199,11 @@ fi
 (
     DRY_RUN=1
     HOME="$test_root/prune-home"
-    PLATFORM=macos
+    uname() { printf 'Darwin\n'; }
+    load_platform
     plist="$HOME/Library/LaunchAgents/$CARGO_PRUNE_LABEL.plist"
     launchctl() { [[ "$1" != print ]]; }  # Nothing loaded yet.
-    install_cargo_prune > "$test_root/prune-plan"
+    install_platform_services > "$test_root/prune-plan"
     grep -qF "Would write $plist" "$test_root/prune-plan" || fail 'LaunchAgent not written'
     grep -q 'launchctl bootstrap gui/[0-9]*' "$test_root/prune-plan" || fail 'LaunchAgent not loaded'
     if grep -q bootout "$test_root/prune-plan"; then fail 'unloaded a job that was not loaded'; fi
@@ -193,23 +212,22 @@ fi
     launchctl() { true; }
     mkdir -p "$(dirname -- "$plist")"
     printf 'stale\n' > "$plist"
-    install_cargo_prune > "$test_root/prune-plan"
+    install_platform_services > "$test_root/prune-plan"
     grep -q 'launchctl bootout' "$test_root/prune-plan" || fail 'changed LaunchAgent not reloaded'
 
     # Loaded and current: nothing to do.
     cargo_prune_plist > "$plist"
-    install_cargo_prune > "$test_root/prune-plan"
+    install_platform_services > "$test_root/prune-plan"
     [[ ! -s "$test_root/prune-plan" ]] || fail 'current LaunchAgent changed'
-
-    PLATFORM=ubuntu
-    install_cargo_prune | grep -q 'macOS only' || fail 'non-macOS hint missing'
 )
-cargo_prune_plist > "$test_root/prune.plist"
-grep -qF "<string>$REPO_DIR/cargo/prune-targets</string>" "$test_root/prune.plist" || fail 'plist script path'
-if command -v plutil >/dev/null 2>&1; then
-    plutil -lint -s "$test_root/prune.plist" || fail 'LaunchAgent plist is invalid'
-fi
 (
+    uname() { printf 'Darwin\n'; }
+    load_platform
+    cargo_prune_plist > "$test_root/prune.plist"
+    grep -qF "<string>$REPO_DIR/cargo/prune-targets</string>" "$test_root/prune.plist" || fail 'plist script path'
+    if command -v plutil >/dev/null 2>&1; then
+        plutil -lint -s "$test_root/prune.plist" || fail 'LaunchAgent plist is invalid'
+    fi
     REPO_DIR='/tmp/a&b<c>'
     cargo_prune_plist | grep -qF '/tmp/a&amp;b&lt;c&gt;/cargo/prune-targets' || fail 'plist paths not escaped'
 )
