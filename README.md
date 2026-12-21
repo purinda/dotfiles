@@ -25,7 +25,7 @@ This repository manages configuration files for **Zsh**, **Alacritty**, **Tmux**
 ├── git/                     # Git global configurations
 │   ├── gitconfig            # Global git settings, rich aliases, diff colors
 │   └── gitignore_global     # Global ignore rules
-├── neovim/install-launcher.py  # macOS Finder launcher for terminal Neovim
+├── neovim/                  # Netrw file tree and macOS Finder launcher
 ├── tmux/                    # Tmux configuration (based on .tmux)
 │   ├── tmux.conf            # Core tmux configuration
 │   └── tmux.conf.local      # Local customizations & status bar settings
@@ -111,8 +111,18 @@ file belongs in this public repo. Keep credentials and local settings out of it.
 ### 7. Neovim
 
 On macOS, Ubuntu/Debian and Bluefin, Zsh sets `EDITOR` and `VISUAL` to the
-`nvim` executable on your PATH. Git already uses `nvim`. Your existing Neovim
-configuration, plugins and key bindings are left alone.
+`nvim` executable on your PATH. Git already uses `nvim`.
+
+The installer links `neovim/init.lua` to `~/.config/nvim/init.lua`, respecting
+`XDG_CONFIG_HOME`. It skips this step if you have your own `init.lua` or
+`init.vim`. The configuration uses Neovim 0.7 or newer and the bundled Netrw
+explorer. No plugin manager is needed.
+
+Opening a file shows its directory in a tree on the left, using 25% of the
+window. Focus stays in the file. In Normal mode, **Ctrl+B** toggles the tree
+for the current tab and replaces the usual page-up shortcut (**Page Up** still
+works). Use **Ctrl+W**, then **h** to move into the tree. Press **Enter** to
+expand a folder or open a file. Use **Ctrl+W**, then **l** to return to the file.
 
 On macOS, the installer also builds `~/Applications/Neovim.app` with the
 Apple command line tools. The launcher opens files in Terminal using the same
@@ -151,7 +161,7 @@ Regular, Bold, Italic, and Bold Italic variants of **MesloLGS Nerd Font** and
 **MesloLGS Nerd Font Mono**. Meslo is pinned to Nerd Fonts v3.5.1; override with
 `NERD_FONTS_VERSION=vX.Y.Z ./install` to select another release.
 
-Except for the agent profiles and Finder launcher described above, existing files,
+Except for the agent profiles, Neovim config and Finder launcher, existing files,
 directories and conflicting symlinks are moved into a unique
 `~/.dotfiles-backup-<timestamp>-<random>/` directory before replacement.
 Rerunning keeps matching links and generated configuration in place, skips
@@ -178,7 +188,7 @@ Useful options:
 ./install --dry-run        # Preview without installing packages or changing files
 ./install --skip-packages  # Configure using dependencies already installed
 ./install --with-ngrok     # Optional ngrok: Homebrew cask on macOS, snap on Ubuntu
-./install --editors-only   # Link agent rules and build the macOS launcher only
+./install --editors-only   # Set up agent rules, the Neovim tree and the macOS launcher
 ```
 
 For an existing dotfiles installation, run `./install --editors-only --dry-run`
@@ -203,4 +213,5 @@ Run the regression checks with:
 ```bash
 bash tests/install.sh
 bash tests/prune-targets.sh
+nvim --headless -u NONE -i NONE -c 'luafile tests/neovim.lua'
 ```

@@ -194,8 +194,25 @@ install_agent_rules() {
     done
 }
 
+install_neovim_config() {
+    local config="${XDG_CONFIG_HOME:-$HOME/.config}/nvim"
+    local source="$REPO_DIR/neovim/init.lua" existing
+    [[ -f "$source" ]] || { printf 'Missing configuration: %s\n' "$source" >&2; return 1; }
+    if [[ "$config/init.lua" -ef "$source" ]]; then return 0; fi
+    # Neovim reports a conflict when init.lua and init.vim coexist.
+    for existing in "$config/init.lua" "$config/init.vim"; do
+        if [[ -e "$existing" || -L "$existing" ]]; then
+            printf 'Keeping existing %s. Skipping the dotfiles file tree.\n' "$existing"
+            return 0
+        fi
+    done
+    run mkdir -p "$config" || return 1
+    run ln -s "$source" "$config/init.lua"
+}
+
 install_editors() {
     install_agent_rules || return 1
+    install_neovim_config || return 1
     [[ "$PLATFORM" == macos ]] || return 0
     local app="$HOME/Applications/Neovim.app"
     if [[ -e "$app" || -L "$app" ]]; then

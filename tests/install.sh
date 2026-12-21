@@ -7,7 +7,7 @@ trap 'rm -rf -- "$test_root"' EXIT
 
 # Never pick up profile paths from the invoking session.
 export HOME="$test_root/home"
-unset CODEX_HOME CLAUDE_CONFIG_DIR CARGO_HOME
+unset CODEX_HOME CLAUDE_CONFIG_DIR CARGO_HOME XDG_CONFIG_HOME
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 assert_platform() {
@@ -42,6 +42,7 @@ if linux_platform "$test_root/os-release"; then fail 'unsupported distro accepte
     main --dry-run --skip-packages > "$test_root/macos-plan"
     grep -q 'Setting up dotfiles for macos' "$test_root/macos-plan" || fail 'Darwin detection'
     grep -q 'neovim/install-launcher.py' "$test_root/macos-plan" || fail 'full install skips launcher'
+    grep -q 'neovim/init.lua' "$test_root/macos-plan" || fail 'full install skips Neovim config'
     grep -q 'agents/AGENTS.md' "$test_root/macos-plan" || fail 'full install skips agent rules'
 )
 
@@ -88,6 +89,29 @@ if linux_platform "$test_root/os-release"; then fail 'unsupported distro accepte
         || fail 'custom agent config locations'
 )
 
+# Keep custom configurations, including dangling links managed outside dotfiles.
+(
+    HOME="$test_root/nvim-home"
+    XDG_CONFIG_HOME="$test_root/xdg config"
+    config="$XDG_CONFIG_HOME/nvim"
+    mkdir -p "$config"
+    printf 'local settings\n' > "$config/init.vim"
+    install_neovim_config
+    [[ ! -e "$config/init.lua" && "$(cat "$config/init.vim")" == 'local settings' ]] || fail 'init.vim conflict'
+    mv "$config/init.vim" "$config/init.lua"
+    install_neovim_config
+    [[ "$(cat "$config/init.lua")" == 'local settings' ]] || fail 'init.lua overwritten'
+    rm "$config/init.lua"
+    ln -s missing "$config/init.lua"
+    install_neovim_config
+    [[ "$(readlink "$config/init.lua")" == missing ]] || fail 'broken config link replaced'
+    rm "$config/init.lua"
+    install_neovim_config
+    install_neovim_config
+    [[ -L "$config/init.lua" && "$config/init.lua" -ef "$REPO_DIR/neovim/init.lua" ]] || fail 'XDG Neovim link'
+    [[ ! -e "$HOME" && -z "$BACKUP_DIR" ]] || fail 'unexpected config or backup'
+)
+
 # Only macOS builds a Finder app. The focused path skips unrelated installers.
 (
     HOME="$test_root/mac-editor"
@@ -97,12 +121,14 @@ if linux_platform "$test_root/os-release"; then fail 'unsupported distro accepte
     install_prompt() { fail 'focused setup touched Powerlevel10k'; }
     main --editors-only --dry-run > "$test_root/launcher-plan"
     grep -q 'neovim/install-launcher.py' "$test_root/launcher-plan" || fail 'launcher missing'
+    grep -q 'neovim/init.lua' "$test_root/launcher-plan" || fail 'Neovim config missing'
     [[ ! -e "$HOME" ]] || fail 'focused dry run wrote files'
     mkdir -p "$HOME/Applications/Neovim.app"
     touch "$HOME/Applications/Neovim.app/keep"
     DRY_RUN=0
     main --editors-only > "$test_root/launcher-existing"
     [[ -f "$HOME/Applications/Neovim.app/keep" ]] || fail 'existing launcher overwritten'
+    [[ "$HOME/.config/nvim/init.lua" -ef "$REPO_DIR/neovim/init.lua" ]] || fail 'macOS Neovim link'
     [[ "$HOME/.codex/AGENTS.md" -ef "$HOME/.claude/CLAUDE.md" ]] || fail 'focused agent setup'
 )
 for distro in ubuntu bluefin; do
@@ -113,6 +139,7 @@ for distro in ubuntu bluefin; do
         find_brew() { return 1; }
         main --editors-only > "$test_root/$distro-log"
         [[ "$HOME/.claude/CLAUDE.md" -ef "$REPO_DIR/agents/AGENTS.md" ]] || fail "$distro rules"
+        [[ "$HOME/.config/nvim/init.lua" -ef "$REPO_DIR/neovim/init.lua" ]] || fail "$distro Neovim link"
         [[ ! -e "$HOME/Applications" ]] || fail "$distro installed Finder launcher"
     )
 done
