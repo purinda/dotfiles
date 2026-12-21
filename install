@@ -6,12 +6,13 @@ REPO_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 DRY_RUN=0
 SKIP_PACKAGES=0
 WITH_NGROK=0
+EDITORS_ONLY=0
 BACKUP_DIR=""
 NERD_FONTS_VERSION=${NERD_FONTS_VERSION:-v3.5.1}
 CARGO_PRUNE_LABEL=local.dotfiles.cargo-prune
 
 usage() {
-    printf 'Usage: ./install [--dry-run] [--skip-packages] [--with-ngrok]\n'
+    printf 'Usage: ./install [--dry-run] [--skip-packages] [--with-ngrok]\n       ./install --editors-only [--dry-run]\n'
 }
 
 run() {
@@ -193,6 +194,17 @@ install_agent_rules() {
     done
 }
 
+install_editors() {
+    install_agent_rules || return 1
+    [[ "$PLATFORM" == macos ]] || return 0
+    local app="$HOME/Applications/Neovim.app"
+    if [[ -e "$app" || -L "$app" ]]; then
+        printf 'Keeping existing %s\n' "$app"
+        return 0
+    fi
+    run /usr/bin/python3 "$REPO_DIR/neovim/install-launcher.py"
+}
+
 install_configs() {
     local zsh_bin theme
     if (( DRY_RUN )); then zsh_bin='(installed Zsh path)'; else zsh_bin=$(command -v zsh); fi
@@ -295,6 +307,7 @@ main() {
             --dry-run) DRY_RUN=1 ;;
             --skip-packages) SKIP_PACKAGES=1 ;;
             --with-ngrok) WITH_NGROK=1 ;;
+            --editors-only) EDITORS_ONLY=1 ;;
             -h|--help) usage; return ;;
             *) usage >&2; return 1 ;;
         esac
@@ -306,12 +319,15 @@ main() {
         *) printf 'Supported systems: Bluefin, Ubuntu/Debian, and macOS.\n' >&2; return 1 ;;
     esac
     printf 'Setting up dotfiles for %s\n' "$PLATFORM"
-    if (( ! SKIP_PACKAGES )); then
+    if (( EDITORS_ONLY && WITH_NGROK )); then usage >&2; return 1; fi
+    if (( ! SKIP_PACKAGES && ! EDITORS_ONLY )); then
         install_packages
     elif [[ "$PLATFORM" == bluefin || "$PLATFORM" == macos ]]; then
         local brew_bin
         if brew_bin=$(find_brew); then eval "$("$brew_bin" shellenv)"; fi
     fi
+    install_editors || return 1
+    if (( EDITORS_ONLY )); then return 0; fi
     if (( ! DRY_RUN )); then
         local tool
         for tool in zsh git curl unzip; do
@@ -319,7 +335,6 @@ main() {
         done
         if [[ "$PLATFORM" != macos ]]; then command -v fc-cache >/dev/null; fi
     fi
-    install_agent_rules || return 1
     install_prompt
     install_fonts
     install_configs

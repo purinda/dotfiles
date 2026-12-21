@@ -41,6 +41,8 @@ if linux_platform "$test_root/os-release"; then fail 'unsupported distro accepte
     uname() { printf 'Darwin\n'; }
     main --dry-run --skip-packages > "$test_root/macos-plan"
     grep -q 'Setting up dotfiles for macos' "$test_root/macos-plan" || fail 'Darwin detection'
+    grep -q 'neovim/install-launcher.py' "$test_root/macos-plan" || fail 'full install skips launcher'
+    grep -q 'agents/AGENTS.md' "$test_root/macos-plan" || fail 'full install skips agent rules'
 )
 
 # Check both profiles before replacing either. No personal settings or backups.
@@ -85,6 +87,54 @@ if linux_platform "$test_root/os-release"; then fail 'unsupported distro accepte
     [[ "$CODEX_HOME/AGENTS.md" -ef "$rules" && "$CLAUDE_CONFIG_DIR/CLAUDE.md" -ef "$rules" ]] \
         || fail 'custom agent config locations'
 )
+
+# Only macOS builds a Finder app. The focused path skips unrelated installers.
+(
+    HOME="$test_root/mac-editor"
+    find_brew() { return 1; }
+    uname() { printf 'Darwin\n'; }
+    install_packages() { fail 'focused setup tried to install packages'; }
+    install_prompt() { fail 'focused setup touched Powerlevel10k'; }
+    main --editors-only --dry-run > "$test_root/launcher-plan"
+    grep -q 'neovim/install-launcher.py' "$test_root/launcher-plan" || fail 'launcher missing'
+    [[ ! -e "$HOME" ]] || fail 'focused dry run wrote files'
+    mkdir -p "$HOME/Applications/Neovim.app"
+    touch "$HOME/Applications/Neovim.app/keep"
+    DRY_RUN=0
+    main --editors-only > "$test_root/launcher-existing"
+    [[ -f "$HOME/Applications/Neovim.app/keep" ]] || fail 'existing launcher overwritten'
+    [[ "$HOME/.codex/AGENTS.md" -ef "$HOME/.claude/CLAUDE.md" ]] || fail 'focused agent setup'
+)
+for distro in ubuntu bluefin; do
+    (
+        HOME="$test_root/$distro-editor"
+        uname() { printf 'Linux\n'; }
+        linux_platform() { printf '%s\n' "$distro"; }
+        find_brew() { return 1; }
+        main --editors-only > "$test_root/$distro-log"
+        [[ "$HOME/.claude/CLAUDE.md" -ef "$REPO_DIR/agents/AGENTS.md" ]] || fail "$distro rules"
+        [[ ! -e "$HOME/Applications" ]] || fail "$distro installed Finder launcher"
+    )
+done
+
+# Build and validate the real bundle on macOS without opening Terminal.
+if [[ "$(uname -s)" == Darwin ]]; then
+    (
+        HOME="$test_root/mac-fresh"
+        export HOME
+        mkdir -p "$HOME/bin with spaces"
+        ln -s /usr/bin/true "$HOME/bin with spaces/nvim"
+        export PATH="$HOME/bin with spaces:$PATH"
+        PLATFORM=macos
+        install_editors > "$test_root/launcher-log"
+        app="$HOME/Applications/Neovim.app"
+        codesign --verify --strict "$app"
+        plist="$app/Contents/Info.plist"
+        [[ "$(plutil -extract CFBundleDocumentTypes.0.CFBundleTypeRole raw "$plist")" == Editor ]] \
+            || fail 'missing macOS editor role'
+        osadecompile "$app" | grep -F 'bin with spaces/nvim' >/dev/null || fail 'wrong nvim path'
+    )
+fi
 
 # Cargo's user configuration is linked into CARGO_HOME, which defaults to ~/.cargo.
 (

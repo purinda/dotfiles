@@ -84,8 +84,11 @@ echo -ne "\033]0;`whoami`@`hostname`$@\007"
 # Extra colors
 export TERM="xterm-256color"
 
-# set lvim as the default editor so that commit messages will open it.
-export EDITOR=`which nvim`
+# Keep terminal applications and Git on the same editor.
+if (( $+commands[nvim] )); then
+  export EDITOR="$commands[nvim]"
+  export VISUAL="$EDITOR"
+fi
 
 # Linux mint cows bullshit
 export ANSIBLE_NOCOWS=1

@@ -25,6 +25,7 @@ This repository manages configuration files for **Zsh**, **Alacritty**, **Tmux**
 ├── git/                     # Git global configurations
 │   ├── gitconfig            # Global git settings, rich aliases, diff colors
 │   └── gitignore_global     # Global ignore rules
+├── neovim/install-launcher.py  # macOS Finder launcher for terminal Neovim
 ├── tmux/                    # Tmux configuration (based on .tmux)
 │   ├── tmux.conf            # Core tmux configuration
 │   └── tmux.conf.local      # Local customizations & status bar settings
@@ -107,6 +108,22 @@ on other local changes or unexpected links so you can review them first.
 Agent profiles are never backed up automatically. Only the shared Markdown
 file belongs in this public repo. Keep credentials and local settings out of it.
 
+### 7. Neovim
+
+On macOS, Ubuntu/Debian and Bluefin, Zsh sets `EDITOR` and `VISUAL` to the
+`nvim` executable on your PATH. Git already uses `nvim`. Your existing Neovim
+configuration, plugins and key bindings are left alone.
+
+On macOS, the installer also builds `~/Applications/Neovim.app` with the
+Apple command line tools. The launcher opens files in Terminal using the same
+Neovim installation. Selecting multiple files opens them in tabs. The installer
+preserves any existing app at that path and leaves Finder defaults unchanged.
+
+To use it by default, select a file in Finder, press **Command-I**, choose
+**Neovim** under **Open with** and click **Change All**. Repeat for each file
+type you want. Allow Neovim to control Terminal when macOS asks on first use.
+Linux skips the launcher and leaves desktop associations unchanged.
+
 ---
 
 ## Installation
@@ -134,8 +151,8 @@ Regular, Bold, Italic, and Bold Italic variants of **MesloLGS Nerd Font** and
 **MesloLGS Nerd Font Mono**. Meslo is pinned to Nerd Fonts v3.5.1; override with
 `NERD_FONTS_VERSION=vX.Y.Z ./install` to select another release.
 
-Except for the agent profiles described above, existing files, directories and
-conflicting symlinks are moved into a unique
+Except for the agent profiles and Finder launcher described above, existing files,
+directories and conflicting symlinks are moved into a unique
 `~/.dotfiles-backup-<timestamp>-<random>/` directory before replacement.
 Rerunning keeps matching links and generated configuration in place, skips
 already installed font releases, and never appends duplicate prompt lines or
@@ -161,7 +178,13 @@ Useful options:
 ./install --dry-run        # Preview without installing packages or changing files
 ./install --skip-packages  # Configure using dependencies already installed
 ./install --with-ngrok     # Optional ngrok: Homebrew cask on macOS, snap on Ubuntu
+./install --editors-only   # Link agent rules and build the macOS launcher only
 ```
+
+For an existing dotfiles installation, run `./install --editors-only --dry-run`
+to preview the update, then `./install --editors-only`. This uses the installed
+Neovim and skips packages, fonts, shell setup and scheduled jobs. Start a new
+Zsh session to pick up the updated editor variables from the linked `zshrc`.
 
 On Bluefin, `--with-ngrok` prints the Linux download link instead of attempting
 an unsupported Homebrew cask. Docker installation is separate; the shell aliases
