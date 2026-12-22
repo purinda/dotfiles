@@ -139,6 +139,7 @@ local function show_tree(manual)
       vim.w.netrw_treedict = saved.folders
       vim.fn["netrw#LocalBrowseCheck"](saved.root)
       vim.fn.winrestview(saved.view)
+      vim.fn.line("w0") -- A new tab bar can hide the cursor's row. Scroll it back into view.
     end)
   end
   local buf = api.nvim_win_get_buf(win)
@@ -185,3 +186,6 @@ api.nvim_create_autocmd("QuitPre", {
     end
   end,
 })
+
+-- Loaded last, so the sidebar is in place when the tabs line up with it.
+load_module("tabs")

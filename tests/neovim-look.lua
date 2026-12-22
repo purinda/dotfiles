@@ -1,5 +1,5 @@
 -- Run from the repository root with nvim --headless -u NONE -i NONE -c 'luafile tests/neovim-look.lua'
--- Checks line numbers, the current line and highlighting through a real Neovim UI.
+-- Checks line numbers, the current line, tabs and highlighting through a real Neovim UI.
 local root = vim.fn.resolve(vim.fn.tempname())
 
 -- One sample per language in the README, with the colour group expected for some of its words.
@@ -54,8 +54,10 @@ local languages = {
     { Orders = "Comment", ["return"] = "Statement", Text = "String" } },
 }
 
-vim.fn.mkdir(root, "p")
+vim.fn.mkdir(root .. "/other", "p")
 for _, sample in ipairs(languages) do vim.fn.writefile(sample[2], root .. "/" .. sample[1]) end
+vim.fn.writefile({}, root .. "/other/a.py")
+vim.fn.writefile({}, root .. "/100%.txt")
 
 local child = vim.fn.jobstart({
   vim.v.progpath, "--embed", "-n", "-i", "NONE", "-u", "neovim/init.lua", "--", root .. "/a.py",
@@ -70,18 +72,25 @@ local function command(text) request("nvim_command", text) end
 local function check()
   request("nvim_ui_attach", 110, 24, { rgb = true })
   assert(vim.wait(3000, function() return eval("v:vim_did_enter") == 1 end), "Neovim did not start")
+  local has_winbar = eval("exists('+winbar')") == 1
 
   local function settle()
     eval("wait(20, 0)") -- Run scheduled updates.
     command("redraw")
+  end
+  local function row(number)
+    settle()
+    return eval(("join(map(range(1, &columns), 'screenstring(%d, v:val)'), '')"):format(number))
   end
   local function editor(message)
     assert(eval("&l:number") == 1, "missing line numbers " .. message)
     assert(eval("&l:cursorline") == 1, "missing current line highlight " .. message)
   end
 
+  -- One file needs no tabs, so nothing should take up space above it.
   editor("at startup")
   assert(eval("getwinvar(1, '&number')") == 0, "line numbers in the sidebar")
+  assert(row(1):find("# Orders note", 1, true), "empty row above a single file")
   -- The highlighted row covers the line number and runs to the edge of the window.
   local attr = function(line, col) return eval(("screenattr(%d, %d)"):format(line, col)) end
   assert(attr(1, 109) ~= attr(2, 109), "current line stops short of the edge")
@@ -91,14 +100,82 @@ local function check()
   assert(background("CursorLine") ~= "" and background("CursorLineNr") == background("CursorLine"),
     "current line stops at the number")
 
-  -- Opening a file from the sidebar must not lose the numbers.
+  -- Opening the second tab from the sidebar must not scroll it, or lose the numbers.
   command("wincmd h")
   request("nvim_call_function", "search", { "a.go$", "w" })
   command("normal \r")
   assert(eval("expand('%:t')") == "a.go", "tree did not open the file")
   editor("in a file opened from the sidebar")
+  settle()
+  assert(eval("getwininfo(win_getid(1))[0].topline") == 1, "second tab row scrolled the sidebar")
+
+  -- The tab bar takes rows from the sidebar, but the file just opened stays in view.
   command("tabonly")
   settle()
+  command("wincmd h")
+  local rows = eval("getwininfo(win_getid(1))[0].height")
+  assert(#request("nvim_buf_get_lines", 0, 0, -1, false) > rows, "expected a listing longer than the window")
+  request("nvim_win_set_cursor", 0, { rows, 0 })
+  command("normal \r")
+  settle()
+  assert(eval(("screenpos(win_getid(1), %d, 1).row"):format(rows)) > 0, "opened file is hidden in the sidebar")
+  command("tabclose")
+  command("wincmd l")
+  command("0tabedit " .. root .. "/a.py")
+  command("2tabnext")
+
+  -- Tabs start beside the sidebar, and the row below lines up with them.
+  local names = row(1)
+  local width = eval("winwidth(1)") + 1
+  assert(vim.trim(names:sub(1, width)) == "", "tab drawn over the sidebar")
+  assert(names:sub(width + 1):find("^  a%.py     a%.go  "), "unexpected tabs: " .. names)
+  if has_winbar then
+    assert(row(2):find("│" .. ("▀"):rep(8) .. " " .. ("▀"):rep(8) .. " ", 1, true), "unexpected edge: " .. row(2))
+  end
+
+  local function click(line, col)
+    settle()
+    for _, action in ipairs({ "press", "release" }) do
+      request("nvim_input_mouse", "left", action, "", 0, line - 1, col - 1)
+    end
+    assert(vim.wait(1000, function()
+      return eval("getmousepos().screenrow") == line and eval("getmousepos().screencol") == col
+    end), "mouse click was not processed")
+  end
+  click(has_winbar and 2 or 1, width + 3)
+  assert(eval("tabpagenr()") == 1, "second row of a tab is not clickable")
+  click(1, width + 12)
+  assert(eval("tabpagenr()") == 2, "tab is not clickable")
+
+  -- Splits below the first row of windows keep all their lines.
+  if has_winbar then
+    command("split")
+    settle()
+    assert(eval("getwinvar(2, '&winbar')") ~= "" and eval("getwinvar(3, '&winbar')") == "", "wrong window bars in a split")
+    command("close")
+  end
+
+  -- Files that share a name show their folder. Changes and percent signs are kept.
+  command("tabedit " .. root .. "/other/a.py")
+  assert(row(1):find("other/a.py", 1, true), "same names are not told apart: " .. row(1))
+  command("tabedit " .. root .. "/100\\%.txt")
+  request("nvim_buf_set_lines", 0, 0, -1, false, { "edited" })
+  assert(row(1):find("  100%.txt +  ", 1, true), "wrong name for a changed file: " .. row(1))
+  command("write")
+
+  -- The active tab stays visible when there are too many to fit.
+  for _, sample in ipairs(languages) do command("tabedit " .. root .. "/" .. sample[1]) end
+  local folder = vim.fn.fnamemodify(root, ":t")
+  for tab, name in pairs({ [1] = folder .. "/a.py", [15] = "a.js", [31] = "a.lua" }) do
+    command(tab .. "tabnext")
+    local shown = row(1)
+    assert(shown:find("  " .. name .. "  ", 1, true), "active tab is hidden: " .. shown)
+    assert((shown:find("‹") ~= nil) == (tab > 1) and (shown:find("›") ~= nil) == (tab < 31), "wrong overflow marks: " .. shown)
+    assert(shown:find(" X $"), "missing close button")
+  end
+  command("tabonly")
+  settle()
+  assert(eval("getwinvar(2, '&winbar')") == "", "empty row left above a single file")
 
   -- Compare resolved colours, so links between groups don't matter.
   local inspect = [[

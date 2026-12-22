@@ -185,17 +185,19 @@ local function check()
   end
 
   -- A tab click from a focused tree must not activate its selected entry.
-  click(1, 28)
+  -- Tabs start beside the sidebar. Both of their rows are clickable.
+  local second_row = request("nvim_eval", "exists('+winbar')") == 1 and 2 or 1
+  click(1, 50)
   assert(request("nvim_eval", "tabpagenr()") == 2, "tree intercepted tab click")
   tree(second)
-  click(1, 4)
+  click(second_row, 30)
   tree(first, 1)
   local folder = assert(entry_row("child/"), "missing child folder")
   click(folder, 24) -- beyond the name
   click(18, 8) -- below the last entry
   assert(not entry_row("third.lua"), "blank space expanded a folder")
   assert(request("nvim_eval", "tabpagenr('$')") == 2, "blank space opened a file")
-  click(2, 32) -- editor
+  click(second_row + 1, 32) -- editor
   tree(first)
   -- Keep these consecutive clicks inside Neovim's multiple-click interval.
   request("nvim_command", "set mousetime=1000")
