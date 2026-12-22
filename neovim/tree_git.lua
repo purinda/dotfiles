@@ -1,6 +1,7 @@
 -- Read Git's NUL-delimited porcelain without involving a shell or locking the index.
 local api = vim.api
 local ns = api.nvim_create_namespace("DotfilesTreeGit")
+local status_order = { "U", "M", "A", "R", "?" }
 local styles = {
   M = { "Modified", "#ffc874", 222 }, A = { "Added", "#9ce3a3", 114 },
   ["?"] = { "Untracked", "#8dcaff", 117 }, R = { "Renamed", "#cba6f7", 183 },
@@ -36,13 +37,35 @@ local function parse(data, prefix)
   return result
 end
 
-local function render(buf, files, changes)
+local function render(buf, entries, changes)
   api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-  for row, path in pairs(files) do
-    local status = changes[path] or changes[path:gsub("[*@]$", "")]
-    if status then
+  local folders = {}
+  for _, path in pairs(entries) do
+    if path:sub(-1) == "/" then folders[path] = {} end
+  end
+  -- Only collapsed directories are in entries. Match whole path components
+  -- so a change belongs to at most one visible folder, even deep in the tree.
+  for path, status in pairs(changes) do
+    for slash in path:gmatch("()/") do
+      local folder = folders[path:sub(1, slash)]
+      if folder then
+        folder[status] = true
+        break
+      end
+    end
+  end
+  for row, path in pairs(entries) do
+    local folder = folders[path]
+    local single = changes[path] or changes[path:gsub("[*@]$", "")]
+    local text = {}
+    for _, status in ipairs(status_order) do
+      if single == status or (folder and folder[status]) then
+        text[#text + 1] = { status .. " ", "DotfilesTreeGit" .. styles[status][1] }
+      end
+    end
+    if #text > 0 then
       api.nvim_buf_set_extmark(buf, ns, row - 1, 0, {
-        virt_text = { { status .. " ", "DotfilesTreeGit" .. styles[status][1] } },
+        virt_text = text,
         virt_text_pos = "right_align", hl_mode = "combine",
       })
     end
@@ -58,10 +81,10 @@ local function cancel(buf)
   if request and request.job then pcall(vim.fn.jobstop, request.job) end
 end
 
-local function refresh(buf, root, files)
+local function refresh(buf, root, entries)
   cancel(buf)
   api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-  if not root or not next(files) or vim.fn.executable("git") == 0 then return end
+  if not root or not next(entries) or vim.fn.executable("git") == 0 then return end
 
   local request = { tick = api.nvim_buf_get_changedtick(buf) }
   pending[buf] = request
@@ -93,7 +116,7 @@ local function refresh(buf, root, files)
     run({ "rev-parse", "--show-prefix" }, function(prefix)
       prefix = prefix:gsub("\n$", "")
       run({ "status", "--porcelain=v1", "-z", "--untracked-files=all", "--renames", "--", "." }, function(data)
-        render(buf, files, parse(data, prefix))
+        render(buf, entries, parse(data, prefix))
       end)
     end)
   end, 80)

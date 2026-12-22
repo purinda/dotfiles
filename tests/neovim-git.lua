@@ -2,7 +2,8 @@
 -- Synthetic files exercise real Git and Netrw without touching the user's index.
 local root = vim.fn.resolve(vim.fn.tempname())
 local dir = root .. "/sample files"
-vim.fn.mkdir(dir .. "/nested", "p")
+vim.fn.mkdir(dir .. "/nested/deeper", "p")
+vim.fn.mkdir(dir .. "/nest", "p")
 local child
 local function git(args, input)
   local cmd = { "git", "-C", root, "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false",
@@ -18,7 +19,8 @@ end
 
 local function check()
   git({ "init", "-q" })
-  for _, path in ipairs({ "same.lua", "nested/same.lua", "old name", "conflict", "clean" }) do
+  for _, path in ipairs({ "same.lua", "nested/same.lua", "nested/deeper/other.lua",
+      "nest/clean", "old name", "conflict", "clean" }) do
     vim.fn.writefile({ path }, dir .. "/" .. path)
   end
   git({ "add", "." })
@@ -28,6 +30,8 @@ local function check()
   git({ "add", "sample files/added" })
   vim.fn.writefile({}, dir .. "/untracked file")
   vim.fn.writefile({ "changed" }, dir .. "/nested/same.lua")
+  vim.fn.writefile({ "changed" }, dir .. "/nested/deeper/other.lua")
+  vim.fn.writefile({}, dir .. "/nested/deeper/new file")
   local path = "sample files/conflict"
   local blob = vim.trim(git({ "rev-parse", "HEAD:" .. path }))
   git({ "update-index", "--index-info" }, "0 " .. blob .. "\t" .. path .. "\n"
@@ -53,7 +57,11 @@ local function check()
       found = {}
       for _, mark in ipairs(request("nvim_buf_get_extmarks", buf, ns, 0, -1, { details = true })) do
         assert(mark[4].virt_text_pos == "right_align")
-        found[lines[mark[2] + 1]:gsub("│", "|")] = vim.trim(mark[4].virt_text[1][1])
+        local symbols = {}
+        for _, chunk in ipairs(mark[4].virt_text) do
+          symbols[#symbols + 1] = vim.trim(chunk[1])
+        end
+        found[lines[mark[2] + 1]:gsub("│", "|")] = table.concat(symbols, " ")
       end
       if vim.deep_equal(found, wanted) then return end
     end
@@ -61,6 +69,9 @@ local function check()
       .. request("nvim_command_output", "messages"))
   end
   local wanted = { ["| added"] = "A", ["| new name"] = "R", ["| conflict"] = "U", ["| untracked file"] = "?" }
+  -- Two modified files at different depths produce a single M. The clean
+  -- sibling named "nest" must not match changes under "nested".
+  wanted["| nested/"] = "M ?"
   expect(wanted)
   cmd("redraw")
   local pos = request("nvim_eval", "screenpos(win_getid(1), 1, 1)")
@@ -68,23 +79,39 @@ local function check()
   for row, line in ipairs(lines) do
     local status = wanted[line:gsub("│", "|")]
     if status then
-      assert(request("nvim_call_function", "screenstring", { pos.row + row - 1, 29 }) == status,
-        "missing visible status for " .. line)
+      for i = 1, #status do
+        local cell = request("nvim_call_function", "screenstring", { pos.row + row - 1, 29 - #status + i })
+        assert(cell == status:sub(i, i), "missing visible status for " .. line)
+      end
     end
   end
   cmd("wincmd h")
   cmd("call search('nested/$')")
   cmd("normal \r")
+  wanted["| nested/"] = nil
+  wanted["| | deeper/"] = "M ?"
   wanted["| | same.lua"] = "M"
+  expect(wanted)
+  cmd("call search('deeper/$')")
+  cmd("normal \r")
+  wanted["| | deeper/"] = nil
+  wanted["| | | other.lua"] = "M"
+  wanted["| | | new file"] = "?"
+  expect(wanted)
+  cmd("call search('nested/$')")
+  cmd("normal \r")
+  wanted["| | same.lua"], wanted["| | | other.lua"], wanted["| | | new file"] = nil, nil, nil
+  wanted["| nested/"] = "M ?"
   expect(wanted)
   cmd("wincmd l")
   request("nvim_set_current_line", "changed")
   cmd("write")
   wanted["| same.lua"] = "M"
   expect(wanted)
-  git({ "add", "sample files/untracked file" })
+  git({ "add", "sample files/untracked file", "sample files/nested/deeper/new file" })
   cmd("doautocmd FocusGained")
   wanted["| untracked file"] = "A"
+  wanted["| nested/"] = "M A"
   expect(wanted)
   git({ "add", "." })
   git({ "commit", "-qm", "Clean working tree" })

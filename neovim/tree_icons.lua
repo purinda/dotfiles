@@ -72,31 +72,34 @@ end
 
 -- Resolve the visible paths once for both the active file and Git. Netrw's
 -- curdir follows the last expanded folder, while treetop stays at the root.
-local function file_paths(buf, lines)
+local function visible_paths(buf, lines)
   local win = vim.fn.bufwinid(buf)
   if win == -1 or vim.b[buf].netrw_liststyle ~= 3 then return end
   local root = vim.w[win].netrw_treetop or vim.b[buf].netrw_curdir
   if not root or root:match("^%a[%w+.-]*://") then return end
-  local dirs, files = { [0] = "" }, {}
+  local dirs, entries = { [0] = "" }, {}
   for row, line in ipairs(lines) do
     local entry, _, depth = parse_entry(line)
     local parent = dirs[depth - 1]
     if parent then
+      local path = parent .. entry
+      entries[row] = path
       if entry:sub(-1) == "/" then
-        dirs[depth] = parent .. entry
-      else
-        files[row] = parent .. entry
+        dirs[depth] = path
+        -- Expanded folders show changes on their children instead.
+        local _, _, next_depth = parse_entry(lines[row + 1] or "")
+        if next_depth > depth then entries[row] = nil end
       end
     end
   end
-  return root:gsub("/?$", "/"), files
+  return root:gsub("/?$", "/"), entries
 end
 
-local function highlight_active(buf, lines, root, files)
+local function highlight_active(buf, lines, root, entries)
   api.nvim_buf_clear_namespace(buf, active_ns, 0, -1)
   local file = vim.b[buf].dotfiles_tree_file
   if not file or not root then return end
-  for row, path in pairs(files) do
+  for row, path in pairs(entries) do
     if root .. path == file or root .. path:gsub("[*@]$", "") == file then
       local _, col = parse_entry(lines[row])
       api.nvim_buf_set_extmark(buf, active_ns, row - 1, col, {
@@ -144,9 +147,9 @@ local function refresh(buf)
   end
 
   local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
-  local root, files = file_paths(buf, lines)
-  highlight_active(buf, lines, root, files)
-  refresh_git(buf, root, files)
+  local root, entries = visible_paths(buf, lines)
+  highlight_active(buf, lines, root, entries)
+  refresh_git(buf, root, entries)
   local signs, siblings = {}, {}
   local next_depth = 0
   for row = #lines, 1, -1 do
@@ -184,7 +187,7 @@ local function attach(buf, file)
   if file and file ~= vim.b[buf].dotfiles_tree_file then
     vim.b[buf].dotfiles_tree_file = file
     local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
-    highlight_active(buf, lines, file_paths(buf, lines))
+    highlight_active(buf, lines, visible_paths(buf, lines))
   end
   if vim.b[buf].dotfiles_tree_icons then return end
   -- Netrw rebuilds a listing in many edits. Render once after the last edit.
@@ -217,7 +220,7 @@ api.nvim_create_autocmd({ "BufWritePost", "FocusGained", "ShellCmdPost", "TabEnt
     if not win or not api.nvim_win_is_valid(win) then return end
     local buf = api.nvim_win_get_buf(win)
     if vim.bo[buf].filetype == "netrw" then
-      refresh_git(buf, file_paths(buf, api.nvim_buf_get_lines(buf, 0, -1, false)))
+      refresh_git(buf, visible_paths(buf, api.nvim_buf_get_lines(buf, 0, -1, false)))
     end
   end,
 })
