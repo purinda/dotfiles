@@ -22,7 +22,11 @@ Open a file to see its directory in the sidebar. Opening a nested file in a new
 tab keeps the original tree, expanded folders and scroll position. The blue row
 follows the active file.
 
-![Neovim with detect.sh highlighted and sample Git changes on files and collapsed folders](docs/images/neovim.png)
+Every file shows line numbers and highlights the whole current line. Tabs are one
+and a half rows high and appear once two files are open. `‹` and `›` mean there are
+more tabs on that side.
+
+![Neovim with five tabs, line numbers, the current line highlighted, coloured Swift code and Git changes in the sidebar](docs/images/neovim.png)
 
 **Git status** · `M` modified · `A` added · `?` untracked · `R` renamed · `U` conflict
 
@@ -35,9 +39,31 @@ Collapsed folders summarise changes at every depth. Expand a folder to see which
 | `Ctrl+W`, then `h` or `l` | Move between the tree and editor |
 | Click a tree entry or press `Enter` | Expand or collapse a folder, or open a file in a new tab |
 | `-` or `../` | Browse the parent directory |
-| Click a tab | Switch to that tab |
+| Click a tab, or the `X` on the right | Switch to that tab, or close the current one |
 | `gt` / `gT` | Next or previous tab |
 | `:q` | Quit the file and close its sidebar if it's the last editor in the tab |
+
+### Syntax highlighting
+
+Keywords, types, functions, strings, numbers and comments each get their own colour.
+This uses the rules and Catppuccin theme built into Neovim, so there are no plugins to
+install. [syntax.lua](neovim/syntax.lua) also colours function calls and type names,
+which the built-in rules leave plain in many languages.
+
+| Used for | Languages |
+| --- | --- |
+| Apps | Swift, Kotlin, Java, C#, Dart, Scala |
+| Systems | C, C++, Rust, Go |
+| Web | TypeScript, TSX, JavaScript, HTML, CSS, PHP |
+| Scripting | Python, Ruby, Lua, shell |
+| Data and configuration | SQL, JSON, YAML, TOML, Dockerfile, Terraform |
+| Writing | Markdown |
+
+[The tests](tests/neovim-look.lua) check every language in this table. Neovim highlights
+many others with the same theme.
+
+**Older versions** · Neovim 0.9 and 0.7 use a simpler theme and have no rules for Kotlin
+or Terraform. Tabs are one row high before 0.8.
 
 ### macOS Finder integration
 
@@ -120,6 +146,7 @@ zsh -f tests/platforms.zsh
 bash tests/prune-targets.sh
 nvim --headless -u NONE -i NONE -c 'luafile tests/neovim.lua'
 nvim --headless -u NONE -i NONE -c 'luafile tests/neovim-git.lua'
+nvim --headless -u NONE -i NONE -c 'luafile tests/neovim-look.lua'
 ```
 
 </details>
