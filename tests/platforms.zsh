@@ -46,4 +46,14 @@ export TEST_BREW_PREFIX="$test_root/brew"
     source "$repo/platforms/ubuntu/shell.zsh"
     [[ "$(bat)" == native ]]
 )
+(
+    # An inherited FPATH can name a Cellar folder removed by a zsh upgrade.
+    mkdir -p "$TEST_BREW_PREFIX/opt/zsh/share/zsh/functions"
+    touch "$TEST_BREW_PREFIX/opt/zsh/share/zsh/functions/_arguments"
+    export FPATH="$test_root/missing:$test_root/bin"
+    PATH="$test_root/bin"
+    source "$HOME/.zshrc.d/os.sh"
+    [[ "$fpath" == "$test_root/bin $TEST_BREW_PREFIX/opt/zsh/share/zsh/functions" ]]
+    [[ ${(t)FPATH} != *export* ]]
+)
 print 'Platform shell checks passed.'

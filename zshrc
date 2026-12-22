@@ -61,6 +61,7 @@ alias alert='notify-send --urgency=low -i "$([ $? = 0 ] && echo terminal || echo
 if [ -f /etc/zshrc ]; then
     source /etc/zshrc
 fi
+(( ! $+functions[dotfiles_fpath] )) || dotfiles_fpath
 
 ZSH_RCD=~/.zshrc.d
 # User specific aliases and functions

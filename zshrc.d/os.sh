@@ -26,3 +26,18 @@ typeset -U path
     done
     export PATH
 }
+
+# brew shellenv exports FPATH, so child shells (exec zsh, tmux panes) inherit
+# a versioned Cellar functions folder that disappears when Homebrew upgrades
+# zsh, leaving completion without _arguments. Keep fpath local to this shell,
+# drop missing folders and restore the core functions through the stable link.
+# zshrc calls this again after /etc/zshrc, which runs brew shellenv on Bluefin.
+dotfiles_fpath() {
+    typeset +x FPATH
+    typeset -gU fpath
+    fpath=(${^fpath}(N-/))
+    local core="${HOMEBREW_PREFIX:-/nonexistent}/opt/zsh/share/zsh/functions"
+    local -a found=(${^fpath}/_arguments(N))
+    if (( ! $#found )) && [[ -d "$core" ]]; then fpath+=("$core"); fi
+}
+dotfiles_fpath
