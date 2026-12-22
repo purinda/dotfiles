@@ -74,7 +74,8 @@ install_platform_services() {
     domain="gui/$(id -u)"
     if launchctl print "$domain/$CARGO_PRUNE_LABEL" >/dev/null 2>&1; then loaded=1; fi
     if (( loaded )) && [[ -f "$plist" && ! -L "$plist" && "$(cat "$plist")" == "$content" ]]; then return; fi
-    write_config "$plist" "$content"
+    # The label is this installer's own, so an outdated job isn't a user conflict.
+    write_file "$plist" "$content"
     # Reload so a changed schedule or script path takes effect.
     if (( loaded )); then run launchctl bootout "$domain/$CARGO_PRUNE_LABEL"; fi
     run launchctl bootstrap "$domain" "$plist"

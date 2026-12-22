@@ -192,11 +192,13 @@ Zsh exposes `batcat` as `bat`. Run [Cargo cleanup](#cargo) manually.
 | `./install --dry-run` | Preview changes |
 | `./install --skip-packages` | Skip packages, keep fonts, prompt, configuration and services |
 | `./install --editors-only` | Link agent rules and Neovim settings, add the macOS launcher if absent |
+| `./install --backup` | Move conflicting files to a backup folder instead of stopping |
 | `./install --with-ngrok` | Install ngrok via Homebrew on macOS or Snap on Ubuntu, or print the Bluefin download link |
 
 ### Existing configurations
 
 - Existing Neovim startup files and Finder apps stay in place.
 - Conflicting agent instructions stop setup. Merge your changes and rerun the installer.
-- A full install moves other conflicting files and links to
-  `~/.dotfiles-backup-<timestamp>-<random>/`. Check the printed path if setup stops.
+- Other conflicting files and links stop a full install before it changes anything.
+  Merge or move the files it lists, or rerun with `--backup` to move them to
+  `~/.dotfiles-backup-<timestamp>-<random>/`.

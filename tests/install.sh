@@ -232,7 +232,60 @@ fi
     cargo_prune_plist | grep -qF '/tmp/a&amp;b&lt;c&gt;/cargo/prune-targets' || fail 'plist paths not escaped'
 )
 
-# Existing directories and broken links must be backed up, never nested into.
+# Without --backup a conflict stops setup before anything is installed or moved.
+(
+    HOME="$test_root/conflict home"
+    uname() { printf 'Linux\n'; }
+    linux_platform() { printf 'ubuntu\n'; }
+    sudo() { fail 'installed packages despite a conflict'; }
+    install_prompt() { fail 'continued despite a conflict'; }
+    mkdir -p "$HOME/.config" "$test_root/old-alacritty"
+    touch "$test_root/old-alacritty/alacritty.toml"
+    printf 'mine\n' > "$HOME/.zshrc"
+    ln -s missing "$HOME/.gitconfig"
+    ln -s "$test_root/old-alacritty" "$HOME/.config/alacritty"
+    before=$(find "$HOME" | sort)
+    for args in '' --dry-run; do
+        # shellcheck disable=SC2086
+        if (main $args) > "$test_root/conflict-log" 2>&1; then fail "accepted a conflict: $args"; fi
+        for name in .zshrc .gitconfig .config/alacritty; do
+            grep -qxF "  $HOME/$name" "$test_root/conflict-log" || fail "conflict not listed: $name"
+        done
+        [[ "$(grep -c '^  ' "$test_root/conflict-log")" == 3 ]] || fail 'listed files that do not conflict'
+        grep -q -- '--backup' "$test_root/conflict-log" || fail 'no way forward offered'
+        if grep '^FAIL' "$test_root/conflict-log"; then exit 1; fi
+    done
+    if (link_file "$test_root/any" "$HOME/.zshrc") 2>/dev/null; then fail 'late conflict replaced a file'; fi
+    [[ "$(find "$HOME" | sort)" == "$before" && "$(cat "$HOME/.zshrc")" == mine ]] || fail 'conflict check changed HOME'
+    install_prompt() { :; }
+    (main --dry-run --backup) > "$test_root/backup-plan"
+    grep -qF "Would back up $HOME/.zshrc" "$test_root/backup-plan" || fail '--backup not planned'
+    [[ "$(find "$HOME" | sort)" == "$before" ]] || fail 'backup preview changed HOME'
+    if (main --editors-only --backup) >/dev/null 2>&1; then fail 'accepted --backup with --editors-only'; fi
+)
+
+# Once installed, a repeat run finds nothing to change or back up.
+(
+    HOME="$test_root/repeat-home"
+    install_configs
+    install_configs
+    check_conflicts || fail 'own files reported as conflicts'
+    [[ -z "$BACKUP_DIR" && "$HOME/.zshrc" -ef "$REPO_DIR/zshrc" ]] || fail 'repeat install'
+    DRY_RUN=1
+    [[ -z "$(install_configs)" ]] || fail 'preview lists changes to current files'
+)
+
+# Files the installer owns are updated in place, without writing through links.
+(
+    printf 'target\n' > "$test_root/link-target"
+    ln -s "$test_root/link-target" "$test_root/owned"
+    write_file "$test_root/owned" new
+    [[ ! -L "$test_root/owned" && "$(cat "$test_root/owned")" == new ]] || fail 'owned file not replaced'
+    [[ "$(cat "$test_root/link-target")" == target ]] || fail 'wrote through a link'
+)
+
+# With --backup, existing directories and broken links are moved, never nested into.
+BACKUP=1
 BACKUP_DIR="$test_root/backups"
 mkdir -p "$test_root/source" "$test_root/destination"
 printf 'original\n' > "$test_root/destination/keep"

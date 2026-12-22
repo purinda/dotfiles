@@ -7,16 +7,21 @@ DRY_RUN=0
 SKIP_PACKAGES=0
 WITH_NGROK=0
 EDITORS_ONLY=0
+BACKUP=0
 BACKUP_DIR=""
+CHECKING=0
+CONFLICTS=()
 NERD_FONTS_VERSION=${NERD_FONTS_VERSION:-v3.5.1}
 source "$REPO_DIR/platforms/detect.sh"
 
 usage() {
-    printf 'Usage: ./install [--dry-run] [--skip-packages] [--with-ngrok]\n       ./install --editors-only [--dry-run]\n'
+    printf 'Usage: ./install [--dry-run] [--skip-packages] [--with-ngrok] [--backup]\n       ./install --editors-only [--dry-run]\n'
 }
 
 run() {
-    if (( DRY_RUN )); then
+    if (( CHECKING )); then
+        return 0
+    elif (( DRY_RUN )); then
         printf 'Would run:'; printf ' %q' "$@"; printf '\n'
     else
         "$@"
@@ -33,9 +38,18 @@ load_platform() {
     source "$platform_dir/install.sh"
 }
 
+# Existing files are only ever moved aside when the user passes --backup.
 backup_existing() {
     local destination=$1
     [[ -e "$destination" || -L "$destination" ]] || return 0
+    if (( CHECKING )); then
+        CONFLICTS+=("$destination")
+        return 0
+    fi
+    if (( ! BACKUP )); then
+        printf 'Conflict at %s. Rerun with --backup to move it aside.\n' "$destination" >&2
+        return 1
+    fi
     if (( DRY_RUN )); then
         printf 'Would back up %s\n' "$destination"
         return
@@ -52,17 +66,26 @@ backup_existing() {
 link_file() {
     local source=$1 destination=$2
     if [[ -L "$destination" && "$(readlink "$destination")" == "$source" ]]; then return; fi
-    backup_existing "$destination"
+    backup_existing "$destination" || return 1
     run mkdir -p "$(dirname -- "$destination")"
     run ln -s "$source" "$destination"
+}
+
+# Replaces the destination, so use it directly only for files the installer owns.
+write_file() {
+    local destination=$1 content=$2
+    if (( CHECKING )); then return 0; fi
+    run mkdir -p "$(dirname -- "$destination")"
+    if (( DRY_RUN )); then printf 'Would write %s\n' "$destination"; return; fi
+    rm -f -- "$destination" # Never write through a link.
+    printf '%s\n' "$content" > "$destination"
 }
 
 write_config() {
     local destination=$1 content=$2
     if [[ -f "$destination" && ! -L "$destination" && "$(cat "$destination")" == "$content" ]]; then return; fi
-    backup_existing "$destination"
-    run mkdir -p "$(dirname -- "$destination")"
-    if (( DRY_RUN )); then printf 'Would write %s\n' "$destination"; else printf '%s\n' "$content" > "$destination"; fi
+    backup_existing "$destination" || return 1
+    write_file "$destination" "$content"
 }
 
 install_prompt() {
@@ -156,7 +179,8 @@ install_editors() {
 
 install_configs() {
     local zsh_bin theme
-    if (( DRY_RUN )); then zsh_bin='(installed Zsh path)'; else zsh_bin=$(command -v zsh); fi
+    # Zsh can be missing before packages are installed, which only previews and checks reach.
+    zsh_bin=$(command -v zsh) || zsh_bin='(installed Zsh path)'
     link_file "$REPO_DIR/zshrc" "$HOME/.zshrc"
     link_file "$REPO_DIR/zshrc.d" "$HOME/.zshrc.d"
     link_file "$REPO_DIR/git/gitconfig" "$HOME/.gitconfig"
@@ -167,7 +191,9 @@ install_configs() {
     # Never create the old dangling ~/bin symlink when the repo has no bin/.
     if [[ -d "$REPO_DIR/bin" ]]; then link_file "$REPO_DIR/bin" "$HOME/bin"; fi
     if [[ -L "$HOME/.config/alacritty" ]]; then
-        backup_existing "$HOME/.config/alacritty"
+        backup_existing "$HOME/.config/alacritty" || return 1
+        # Everything below would otherwise be checked through the link.
+        if (( CHECKING )); then return 0; fi
     fi
     write_config "$HOME/.config/alacritty/alacritty.toml" "[general]
 import = [\"$REPO_DIR/alacritty/alacritty.toml\"]
@@ -182,6 +208,22 @@ args = [\"-l\"]"
     done
 }
 
+# Walk the same steps as the installation, so the check can't miss a file it replaces.
+check_conflicts() {
+    if (( BACKUP )); then return 0; fi
+    CONFLICTS=()
+    CHECKING=1
+    install_configs
+    CHECKING=0
+    if (( ! ${#CONFLICTS[@]} )); then return 0; fi
+    {
+        printf 'These existing files conflict with the dotfiles:\n'
+        printf '  %s\n' "${CONFLICTS[@]}"
+        printf 'Nothing was changed. Merge or move them, or rerun with --backup to move them to ~/.dotfiles-backup-<timestamp>-<random>/.\n'
+    } >&2
+    return 1
+}
+
 main() {
     while (( $# )); do
         case "$1" in
@@ -189,6 +231,7 @@ main() {
             --skip-packages) SKIP_PACKAGES=1 ;;
             --with-ngrok) WITH_NGROK=1 ;;
             --editors-only) EDITORS_ONLY=1 ;;
+            --backup) BACKUP=1 ;;
             -h|--help) usage; return ;;
             *) usage >&2; return 1 ;;
         esac
@@ -196,8 +239,9 @@ main() {
     done
     load_platform || return 1
     printf 'Setting up dotfiles for %s\n' "$PLATFORM"
-    if (( EDITORS_ONLY && WITH_NGROK )); then usage >&2; return 1; fi
+    if (( EDITORS_ONLY && (WITH_NGROK || BACKUP) )); then usage >&2; return 1; fi
     prepare_platform
+    if (( ! EDITORS_ONLY )); then check_conflicts || return 1; fi
     if (( ! SKIP_PACKAGES && ! EDITORS_ONLY )); then install_packages; fi
     install_editors || return 1
     if (( EDITORS_ONLY )); then return 0; fi
