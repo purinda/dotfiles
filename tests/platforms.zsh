@@ -55,5 +55,20 @@ export TEST_BREW_PREFIX="$test_root/brew"
     source "$HOME/.zshrc.d/os.sh"
     [[ "$fpath" == "$test_root/bin $TEST_BREW_PREFIX/opt/zsh/share/zsh/functions" ]]
     [[ ${(t)FPATH} != *export* ]]
+
+    # Zsh can load a digest by its filename or by the path without .zwc.
+    archive="$test_root/compiled functions"
+    print -r -- 'print -r -- loaded' > "$test_root/archive_probe"
+    zcompile -U "$archive.zwc" "$test_root/archive_probe"
+    for entry in "$archive.zwc" "$archive"; do
+        export FPATH="$test_root/missing.zwc:$entry:$test_root/bin:$entry"
+        dotfiles_fpath
+        dotfiles_fpath
+        [[ $#fpath == 3 && "$fpath[1]" == "$entry" && "$fpath[2]" == "$test_root/bin" ]]
+        [[ "$fpath[3]" == "$TEST_BREW_PREFIX/opt/zsh/share/zsh/functions" ]]
+        [[ ${(t)FPATH} != *export* ]]
+        autoload -Uz archive_probe
+        [[ "$(archive_probe)" == loaded ]]
+    done
 )
 print 'Platform shell checks passed.'

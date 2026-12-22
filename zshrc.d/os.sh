@@ -35,7 +35,17 @@ typeset -U path
 dotfiles_fpath() {
     typeset +x FPATH
     typeset -gU fpath
-    fpath=(${^fpath}(N-/))
+    # A compiled function archive can be listed directly or as the .zwc
+    # sibling of a directory that no longer exists. Preserve lookup order.
+    local entry
+    local -a kept=()
+    for entry in "${fpath[@]}"; do
+        [[ -n "$entry" ]] || continue
+        if [[ -d "$entry" || ( "$entry" == *.zwc && -f "$entry" ) || -f "$entry.zwc" ]]; then
+            kept+=("$entry")
+        fi
+    done
+    fpath=("${kept[@]}")
     local core="${HOMEBREW_PREFIX:-/nonexistent}/opt/zsh/share/zsh/functions"
     local -a found=(${^fpath}/_arguments(N))
     if (( ! $#found )) && [[ -d "$core" ]]; then fpath+=("$core"); fi
