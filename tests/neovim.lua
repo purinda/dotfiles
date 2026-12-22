@@ -4,11 +4,12 @@ local root = vim.fn.resolve(vim.fn.tempname())
 local first = root .. "/one folder/first file.lua"
 local second = root .. "/two/second.lua"
 local nested = root .. "/one folder/child/third.lua"
-vim.fn.mkdir(root .. "/one folder/child", "p")
+vim.fn.mkdir(root .. "/one folder/child/deeper/last", "p")
 vim.fn.mkdir(root .. "/two", "p")
 vim.fn.writefile({ "return 1" }, first)
 vim.fn.writefile({ "return 2" }, second)
 vim.fn.writefile({ "return 3" }, nested)
+vim.fn.writefile({}, root .. "/one folder/child/deeper/last/leaf.lua")
 vim.fn.writefile({}, root .. "/one folder/run.py")
 vim.fn.setfperm(root .. "/one folder/run.py", "rwx------")
 vim.fn.writefile({}, root .. "/one folder/Dockerfile")
@@ -32,7 +33,8 @@ local function check()
   end), "Neovim did not start")
 
   -- Decorations must leave the actual Netrw filenames intact.
-  local function icon(entry, glyph)
+  local inline = vim.fn.has("nvim-0.10") == 1
+  local function icon(entry, glyph, branches, compact)
     local buf = request("nvim_eval", "winbufnr(1)")
     local lines = request("nvim_buf_get_lines", buf, 0, -1, false)
     local row = vim.fn.index(lines, (entry:gsub("|", "│"))) + 1
@@ -42,11 +44,20 @@ local function check()
     request("nvim_command", "redraw")
     local screen = request("nvim_call_function", "screenpos", { request("nvim_eval", "win_getid(1)"), row, 1 })
     local indent = entry:match("^[| ]*")
-    for offset = 0, #indent - 1, 2 do
-      local char = request("nvim_call_function", "screenstring", { screen.row, screen.col + offset })
-      assert(char == "│", "missing continuous guide for " .. entry .. " got " .. char)
+    local actual = ""
+    local width = #indent * (inline and 2 or 1)
+    for offset = 0, width - 1 do
+      actual = actual .. request("nvim_call_function", "screenstring", { screen.row, screen.col + offset })
     end
-    if vim.fn.has("nvim-0.10") == 1 then
+    if branches then
+      local expected = inline and branches or compact
+      assert(actual == expected, "wrong branches for " .. entry .. ": expected " .. expected .. " got " .. actual)
+    elseif width > 0 then
+      assert(actual:find("├─") or actual:find("└─"), "missing branch for " .. entry)
+    end
+    if inline then
+      local shown = request("nvim_call_function", "screenstring", { screen.row, screen.col + width })
+      assert(shown == glyph, "missing visible icon for " .. entry)
       local ns = request("nvim_get_namespaces").DotfilesTree
       assert(ns, "missing inline icon namespace")
       local marks = request("nvim_buf_get_extmarks", buf, ns, { row - 1, 0 }, { row - 1, -1 }, { details = true })
@@ -54,7 +65,7 @@ local function check()
       local mark = marks[1]
       local col = #lines[row] - #entry + #indent
       assert(mark[3] == col and mark[4].virt_text_pos == "inline", "wrong icon position for " .. entry)
-      local text = mark[4].virt_text[1]
+      local text = mark[4].virt_text[#mark[4].virt_text]
       assert(text[1] == glyph .. " " and text[2] ~= "", "wrong icon for " .. entry)
       return
     end
@@ -80,7 +91,7 @@ local function check()
   tree(first)
   icon("../", "")
   icon("one folder/", "")
-  icon("| child/", "")
+  icon("| child/", "", "├── ", "├─")
   icon("| run.py*", "")
   icon("| Dockerfile", "")
   icon("| unknown.xyz", "")
@@ -95,6 +106,7 @@ local function check()
   end
   request("nvim_command", "tabnext")
   tree(second)
+  icon("| second.lua", "", "└── ", "└─")
   request("nvim_command", "tabprevious")
   tree(first)
   request("nvim_command", "wincmd h")
@@ -125,10 +137,15 @@ local function check()
   end
   enter("child/")
   assert(request("nvim_eval", "tabpagenr('$')") == 1, "folder opened a tab")
-  icon("| child/", "")
-  icon("| | third.lua", "")
+  icon("| child/", "", "├── ", "├─")
+  icon("| | deeper/", "", "│   ├── ", "│ ├─")
+  icon("| | third.lua", "", "│   └── ", "│ └─")
+  enter("deeper/")
+  enter("last/")
+  icon("| | | last/", "", "│   │   └── ", "│ │ └─")
+  icon("| | | | leaf.lua", "", "│   │       └── ", "│ │   └─")
   enter("child/")
-  icon("| child/", "")
+  icon("| child/", "", "├── ", "├─")
   enter("child/")
   icon("| child/", "")
   enter("third.lua")

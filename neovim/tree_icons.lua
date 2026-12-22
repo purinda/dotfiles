@@ -56,20 +56,34 @@ local function define_icons()
 end
 
 -- Netrw uses either ASCII or box-drawing branches depending on the UI.
-local function icon_for(line, following)
+local function parse_entry(line)
   local branch = vim.startswith(line, "│ ") and "│ " or "| "
   local start = 1
   while line:sub(start, start + #branch - 1) == branch do
     start = start + #branch
   end
-  local name = line:sub(start)
+  return line:sub(start), start - 1, (start - 1) / #branch
+end
+
+local function icon_for(name, expanded)
   if name:sub(-1) == "/" then
-    -- Top-level entries and folders with visible children get the open glyph.
-    local expanded = start == 1 or vim.startswith(following, line:sub(1, start - 1) .. branch)
-    return expanded and "Open" or "Folder", start - 1
+    return expanded and "Open" or "Folder"
   end
   name = name:gsub("%*$", ""):lower()
-  return filenames[name] or extensions[name:match("%.([^.]+)$")] or "File", start - 1
+  return filenames[name] or extensions[name:match("%.([^.]+)$")] or "File"
+end
+
+-- Read bottom-up so a sibling below is known even across an expanded subtree.
+local function branches(depth, siblings)
+  siblings[depth + 1] = nil
+  if depth == 0 then return "" end
+  local parts = {}
+  for level = 1, depth - 1 do
+    parts[level] = (siblings[level] and "│" or " ") .. (inline and "   " or " ")
+  end
+  parts[depth] = (siblings[depth] and "├" or "└") .. (inline and "── " or "─")
+  siblings[depth] = true
+  return table.concat(parts)
 end
 
 local function refresh(buf)
@@ -83,18 +97,27 @@ local function refresh(buf)
   if vim.bo[buf].filetype ~= "netrw" or vim.b[buf].netrw_liststyle ~= 3 then return end
 
   local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
-  local signs = {}
-  for row, line in ipairs(lines) do
-    local name, col = icon_for(line, lines[row + 1] or "")
-    -- Netrw parses its ASCII pipes when resolving paths. Only change their display.
-    if col > 0 and line:sub(1, 1) == "|" then
+  local signs, siblings = {}, {}
+  local next_depth = 0
+  for row = #lines, 1, -1 do
+    local entry, col, depth = parse_entry(lines[row])
+    local name = icon_for(entry, depth == 0 or next_depth > depth)
+    next_depth = depth
+    local guide = branches(depth, siblings)
+    local text = {}
+    if depth > 0 then
+      -- Overlay Netrw's two cells per level. Insert the remaining cells before
+      -- the icon when inline text is available, leaving path parsing intact.
+      local width = depth * 2
       api.nvim_buf_set_extmark(buf, guide_ns, row - 1, 0, {
-        virt_text = { { ("│ "):rep(col / 2), "Directory" } }, virt_text_pos = "overlay",
+        virt_text = { { vim.fn.strcharpart(guide, 0, width), "Directory" } }, virt_text_pos = "overlay",
       })
+      if inline then text[1] = { vim.fn.strcharpart(guide, width), "Directory" } end
     end
     if inline then
+      text[#text + 1] = { icons[name][1] .. " ", group .. name }
       api.nvim_buf_set_extmark(buf, icon_ns, row - 1, col, {
-        virt_text = { { icons[name][1] .. " ", group .. name } }, virt_text_pos = "inline",
+        virt_text = text, virt_text_pos = "inline",
       })
     else
       signs[row] = { buffer = buf, group = group, lnum = row, name = group .. name }
