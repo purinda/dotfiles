@@ -3,6 +3,11 @@ vim.g.netrw_banner = 0
 vim.g.netrw_liststyle = 3
 vim.g.netrw_browse_split = 3 -- Enter opens files in a new tab.
 
+-- Neovim 0.7 defaults to no mouse input. Allow dragging the tree divider.
+if vim.fn.has("nvim-0.8") == 0 and vim.o.mouse == "" then
+  vim.o.mouse = "n"
+end
+
 local api = vim.api
 local group = api.nvim_create_augroup("FileTree", {})
 -- Resolve the installed init.lua symlink so its companion stays in the repo.

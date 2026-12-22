@@ -112,6 +112,25 @@ local function check()
   end
 
   tree(first)
+  -- Exercise the separator with a Normal-mode drag in both directions.
+  local mouse = request("nvim_eval", "&mouse")
+  assert(mouse:find("[na]"), "Normal-mode mouse input is disabled")
+  local function drag(from, to)
+    request("nvim_command", "redraw")
+    -- Mouse input is queued. Wait for each phase before sending the next.
+    request("nvim_input_mouse", "left", "press", "", 0, 5, from)
+    assert(vim.wait(1000, function()
+      return request("nvim_eval", "getmousepos().screencol") == from + 1
+    end), "divider press failed")
+    request("nvim_input_mouse", "left", "drag", "", 0, 5, to)
+    assert(vim.wait(1000, function()
+      return request("nvim_eval", "winwidth(1)") == to
+    end), "divider drag failed from " .. from .. " to " .. to)
+    request("nvim_input_mouse", "left", "release", "", 0, 5, to)
+  end
+  drag(25, 35)
+  drag(35, 25)
+  tree(first)
   -- Check the rendered background at the end of the row, including on 0.7
   -- where extmark details omit line_hl_group.
   local function row_style(name)
