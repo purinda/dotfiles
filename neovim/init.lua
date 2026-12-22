@@ -24,12 +24,15 @@ local function show_tree(manual)
   local dir = vim.fn.expand("%:p:h")
   if file == "" or file:match("^%a[%w+.-]*://") or vim.fn.isdirectory(file) == 1
       or vim.fn.isdirectory(dir) == 0 then
+    if tree_open() then attach_icons(api.nvim_win_get_buf(vim.t.file_tree), "") end
     return
   end
 
   -- Netrw shares one tree buffer across tabs. Re-root it on return to a tab.
   if tree_open() then
-    if vim.fn.getbufvar(vim.fn.winbufnr(1), "netrw_curdir") == dir then
+    local buf = api.nvim_win_get_buf(vim.t.file_tree)
+    if vim.b[buf].netrw_curdir == dir then
+      attach_icons(buf, file)
       return
     end
   elseif not manual and vim.fn.winnr("$") > 1 then
@@ -39,11 +42,11 @@ local function show_tree(manual)
   vim.cmd("25Lexplore %:p:h")
   vim.t.file_tree = vim.fn.win_getid(1)
   -- Opening the tree inside an autocmd can skip Netrw's FileType event.
-  attach_icons(api.nvim_win_get_buf(vim.t.file_tree))
+  attach_icons(api.nvim_win_get_buf(vim.t.file_tree), file)
   api.nvim_set_current_win(editor)
 end
 
-api.nvim_create_autocmd({ "VimEnter", "TabEnter", "BufEnter" }, {
+api.nvim_create_autocmd({ "VimEnter", "TabEnter", "BufEnter", "BufFilePost" }, {
   group = group,
   callback = function(event)
     if vim.v.vim_did_enter == 0 or #api.nvim_list_uis() == 0 then

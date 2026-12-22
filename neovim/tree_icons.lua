@@ -44,8 +44,11 @@ local group = "DotfilesTree"
 local inline = vim.fn.has("nvim-0.10") == 1
 local icon_ns = api.nvim_create_namespace(group)
 local guide_ns = api.nvim_create_namespace(group .. "Guides")
+local active_ns = api.nvim_create_namespace(group .. "Active")
 
 local function define_icons()
+  api.nvim_set_hl(0, group .. "ActiveRow", { bg = "#274565", ctermbg = 24 })
+  api.nvim_set_hl(0, group .. "ActiveFile", { fg = "#f1f8ff", ctermfg = 255, bold = true })
   for name, icon in pairs(icons) do
     local sign = group .. name
     api.nvim_set_hl(0, sign, { fg = icon[2], ctermfg = icon[3] })
@@ -63,6 +66,33 @@ local function parse_entry(line)
     start = start + #branch
   end
   return line:sub(start), start - 1, (start - 1) / #branch
+end
+
+-- Resolve entries relative to the visible root, including after navigating up.
+-- The cursor can move independently of the file being edited.
+local function highlight_active(buf, lines)
+  api.nvim_buf_clear_namespace(buf, active_ns, 0, -1)
+  local file, win = vim.b[buf].dotfiles_tree_file, vim.fn.bufwinid(buf)
+  if not file or file == "" or win == -1 or vim.b[buf].netrw_liststyle ~= 3 then return end
+  -- netrw_curdir follows the last expanded folder, even if the root did not move.
+  local root = vim.w[win].netrw_treetop or vim.b[buf].netrw_curdir
+  if not root then return end
+  local dirs = { [0] = root:gsub("/?$", "/") }
+  for row, line in ipairs(lines or api.nvim_buf_get_lines(buf, 0, -1, false)) do
+    local entry, col, depth = parse_entry(line)
+    local parent = dirs[depth - 1]
+    if parent then
+      if entry:sub(-1) == "/" then
+        dirs[depth] = parent .. entry
+      elseif parent .. entry == file or parent .. entry:gsub("[*@]$", "") == file then
+        api.nvim_buf_set_extmark(buf, active_ns, row - 1, col, {
+          end_col = #line, hl_group = group .. "ActiveFile", line_hl_group = group .. "ActiveRow",
+          priority = 220,
+        })
+        return
+      end
+    end
+  end
 end
 
 local function icon_for(name, expanded)
@@ -94,9 +124,13 @@ local function refresh(buf)
   else
     vim.fn.sign_unplace(group, { buffer = buf })
   end
-  if vim.bo[buf].filetype ~= "netrw" or vim.b[buf].netrw_liststyle ~= 3 then return end
+  if vim.bo[buf].filetype ~= "netrw" or vim.b[buf].netrw_liststyle ~= 3 then
+    api.nvim_buf_clear_namespace(buf, active_ns, 0, -1)
+    return
+  end
 
   local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  highlight_active(buf, lines)
   local signs, siblings = {}, {}
   local next_depth = 0
   for row = #lines, 1, -1 do
@@ -110,7 +144,8 @@ local function refresh(buf)
       -- the icon when inline text is available, leaving path parsing intact.
       local width = depth * 2
       api.nvim_buf_set_extmark(buf, guide_ns, row - 1, 0, {
-        virt_text = { { vim.fn.strcharpart(guide, 0, width), "Directory" } }, virt_text_pos = "overlay",
+        virt_text = { { vim.fn.strcharpart(guide, 0, width), "Directory" } },
+        virt_text_pos = "overlay", hl_mode = "combine",
       })
       if inline then text[1] = { vim.fn.strcharpart(guide, width), "Directory" } end
     end
@@ -129,7 +164,11 @@ end
 define_icons()
 api.nvim_create_autocmd("ColorScheme", { group = "FileTree", callback = define_icons })
 
-local function attach(buf)
+local function attach(buf, file)
+  if file and file ~= vim.b[buf].dotfiles_tree_file then
+    vim.b[buf].dotfiles_tree_file = file
+    highlight_active(buf)
+  end
   if vim.b[buf].dotfiles_tree_icons then return end
   -- Netrw rebuilds a listing in many edits. Render once after the last edit.
   local pending = false
