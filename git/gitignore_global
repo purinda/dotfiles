@@ -4,3 +4,5 @@ cache/*
 .DS_Store
 symfony_dev.php
 .aider*
+
+**/.claude/settings.local.json
