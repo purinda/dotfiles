@@ -40,6 +40,8 @@ local extensions = {
 }
 
 local api = vim.api
+local module_dir = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":h")
+local refresh_git = dofile(module_dir .. "/tree_git.lua")
 local group = "DotfilesTree"
 local inline = vim.fn.has("nvim-0.10") == 1
 local icon_ns = api.nvim_create_namespace(group)
@@ -68,29 +70,40 @@ local function parse_entry(line)
   return line:sub(start), start - 1, (start - 1) / #branch
 end
 
--- Resolve entries relative to the visible root, including after navigating up.
--- The cursor can move independently of the file being edited.
-local function highlight_active(buf, lines)
-  api.nvim_buf_clear_namespace(buf, active_ns, 0, -1)
-  local file, win = vim.b[buf].dotfiles_tree_file, vim.fn.bufwinid(buf)
-  if not file or file == "" or win == -1 or vim.b[buf].netrw_liststyle ~= 3 then return end
-  -- netrw_curdir follows the last expanded folder, even if the root did not move.
+-- Resolve the visible paths once for both the active file and Git. Netrw's
+-- curdir follows the last expanded folder, while treetop stays at the root.
+local function file_paths(buf, lines)
+  local win = vim.fn.bufwinid(buf)
+  if win == -1 or vim.b[buf].netrw_liststyle ~= 3 then return end
   local root = vim.w[win].netrw_treetop or vim.b[buf].netrw_curdir
-  if not root then return end
-  local dirs = { [0] = root:gsub("/?$", "/") }
-  for row, line in ipairs(lines or api.nvim_buf_get_lines(buf, 0, -1, false)) do
-    local entry, col, depth = parse_entry(line)
+  if not root or root:match("^%a[%w+.-]*://") then return end
+  local dirs, files = { [0] = "" }, {}
+  for row, line in ipairs(lines) do
+    local entry, _, depth = parse_entry(line)
     local parent = dirs[depth - 1]
     if parent then
       if entry:sub(-1) == "/" then
         dirs[depth] = parent .. entry
-      elseif parent .. entry == file or parent .. entry:gsub("[*@]$", "") == file then
-        api.nvim_buf_set_extmark(buf, active_ns, row - 1, col, {
-          end_col = #line, hl_group = group .. "ActiveFile", line_hl_group = group .. "ActiveRow",
-          priority = 220,
-        })
-        return
+      else
+        files[row] = parent .. entry
       end
+    end
+  end
+  return root:gsub("/?$", "/"), files
+end
+
+local function highlight_active(buf, lines, root, files)
+  api.nvim_buf_clear_namespace(buf, active_ns, 0, -1)
+  local file = vim.b[buf].dotfiles_tree_file
+  if not file or not root then return end
+  for row, path in pairs(files) do
+    if root .. path == file or root .. path:gsub("[*@]$", "") == file then
+      local _, col = parse_entry(lines[row])
+      api.nvim_buf_set_extmark(buf, active_ns, row - 1, col, {
+        end_col = #lines[row], hl_group = group .. "ActiveFile", line_hl_group = group .. "ActiveRow",
+        priority = 220,
+      })
+      return
     end
   end
 end
@@ -126,11 +139,14 @@ local function refresh(buf)
   end
   if vim.bo[buf].filetype ~= "netrw" or vim.b[buf].netrw_liststyle ~= 3 then
     api.nvim_buf_clear_namespace(buf, active_ns, 0, -1)
+    refresh_git(buf)
     return
   end
 
   local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
-  highlight_active(buf, lines)
+  local root, files = file_paths(buf, lines)
+  highlight_active(buf, lines, root, files)
+  refresh_git(buf, root, files)
   local signs, siblings = {}, {}
   local next_depth = 0
   for row = #lines, 1, -1 do
@@ -167,7 +183,8 @@ api.nvim_create_autocmd("ColorScheme", { group = "FileTree", callback = define_i
 local function attach(buf, file)
   if file and file ~= vim.b[buf].dotfiles_tree_file then
     vim.b[buf].dotfiles_tree_file = file
-    highlight_active(buf)
+    local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+    highlight_active(buf, lines, file_paths(buf, lines))
   end
   if vim.b[buf].dotfiles_tree_icons then return end
   -- Netrw rebuilds a listing in many edits. Render once after the last edit.
@@ -191,6 +208,18 @@ api.nvim_create_autocmd("FileType", {
   group = "FileTree",
   pattern = "netrw",
   callback = function(event) attach(event.buf) end,
+})
+
+api.nvim_create_autocmd({ "BufWritePost", "FocusGained", "ShellCmdPost", "TabEnter" }, {
+  group = "FileTree",
+  callback = function()
+    local win = vim.t.file_tree
+    if not win or not api.nvim_win_is_valid(win) then return end
+    local buf = api.nvim_win_get_buf(win)
+    if vim.bo[buf].filetype == "netrw" then
+      refresh_git(buf, file_paths(buf, api.nvim_buf_get_lines(buf, 0, -1, false)))
+    end
+  end,
 })
 
 return attach
