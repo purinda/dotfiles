@@ -22,13 +22,16 @@ Open a file to see its directory in the sidebar. Opening a nested file in a new
 tab keeps the original tree, expanded folders and scroll position. The blue row
 follows the active file.
 
-![Neovim with macos/install.sh highlighted, all three platform folders expanded and sample Git changes on the right](docs/images/neovim.png)
+![Neovim with detect.sh highlighted and sample Git changes on files and collapsed folders](docs/images/neovim.png)
 
 **Git status** · `M` modified · `A` added · `?` untracked · `R` renamed · `U` conflict
 
-| Key | Action |
+Collapsed folders summarise changes at every depth. Expand a folder to see which files changed.
+
+| Control | Action |
 | --- | --- |
 | `Ctrl+B` | Toggle the sidebar |
+| Drag the vertical divider in Normal mode | Resize the sidebar |
 | `Ctrl+W`, then `h` or `l` | Move between the tree and editor |
 | `Enter` | Expand a folder, collapse it or open a file in a new tab |
 | `-` or `../` | Browse the parent directory |
