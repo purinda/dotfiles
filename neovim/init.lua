@@ -13,6 +13,42 @@ local function tree_open()
   return vim.t.file_tree == vim.fn.win_getid(1) and vim.fn.getwinvar(1, "&filetype") == "netrw"
 end
 
+local function tree_view(win)
+  return api.nvim_win_call(win, function()
+    return { root = vim.w.netrw_treetop, folders = vim.w.netrw_treedict,
+      view = vim.w.tree_position or vim.fn.winsaveview() }
+  end)
+end
+
+-- Redrawing the shared listing in another tab can move an inactive cursor.
+api.nvim_create_autocmd("TabLeave", {
+  group = group,
+  callback = function()
+    if tree_open() then
+      local win = vim.t.file_tree
+      vim.w[win].tree_position = api.nvim_win_call(win, vim.fn.winsaveview)
+    end
+  end,
+})
+
+-- Netrw opens a blank tab before loading the selected file. Only inherit a
+-- view when the new tab came from the sidebar, not from an editor or -p.
+api.nvim_create_autocmd("TabNew", {
+  group = group,
+  callback = function()
+    if vim.bo.filetype ~= "netrw" then return end
+    local prev = vim.fn.tabpagenr("#")
+    local win = vim.fn.gettabvar(prev, "file_tree")
+    if win == vim.fn.win_getid(1, prev) and api.nvim_win_is_valid(win) then
+      vim.t.inherited_tree = tree_view(win)
+    end
+  end,
+})
+
+local function contains(root, file)
+  return root and vim.startswith(file, root:gsub("/?$", "/"))
+end
+
 local function show_tree(manual)
   if vim.t.tree_hidden or vim.bo.buftype ~= "" or vim.bo.filetype == "netrw" then
     return
@@ -28,21 +64,37 @@ local function show_tree(manual)
     return
   end
 
-  -- Netrw shares one tree buffer across tabs. Re-root it on return to a tab.
-  if tree_open() then
-    local buf = api.nvim_win_get_buf(vim.t.file_tree)
-    if vim.b[buf].netrw_curdir == dir then
-      attach_icons(buf, file)
-      return
-    end
-  elseif not manual and vim.fn.winnr("$") > 1 then
+  local open = tree_open()
+  if not open and not manual and vim.fn.winnr("$") > 1 then
     return -- Respect an explicit split layout.
   end
   local editor = api.nvim_get_current_win()
-  vim.cmd("25Lexplore %:p:h")
-  vim.t.file_tree = vim.fn.win_getid(1)
+  local saved = vim.t.inherited_tree
+  vim.t.inherited_tree = nil
+  if saved and not contains(saved.root, file) then saved = nil end
+  local win = vim.t.file_tree
+  if open and contains(vim.w[win].netrw_treetop, file) then
+    -- The listing buffer is shared, but the expanded folders belong to the window.
+    if vim.b[api.nvim_win_get_buf(win)].dotfiles_tree_owner ~= win then
+      saved = tree_view(win)
+    end
+  else
+    vim.fn["netrw#Lexplore"](25, 0, saved and saved.root or dir)
+    win = vim.fn.win_getid(1)
+    vim.t.file_tree = win
+  end
+  if saved then
+    api.nvim_win_call(win, function()
+      vim.w.netrw_treedict = saved.folders
+      vim.fn["netrw#LocalBrowseCheck"](saved.root)
+      vim.fn.winrestview(saved.view)
+    end)
+  end
+  local buf = api.nvim_win_get_buf(win)
+  vim.w[win].tree_position = nil
+  vim.b[buf].dotfiles_tree_owner = win
   -- Opening the tree inside an autocmd can skip Netrw's FileType event.
-  attach_icons(api.nvim_win_get_buf(vim.t.file_tree), file)
+  attach_icons(buf, file)
   api.nvim_set_current_win(editor)
 end
 
@@ -64,6 +116,7 @@ api.nvim_create_autocmd({ "VimEnter", "TabEnter", "BufEnter", "BufFilePost" }, {
 vim.keymap.set("n", "<C-b>", function()
   vim.t.tree_hidden = tree_open()
   if vim.t.tree_hidden then
+    vim.t.inherited_tree = tree_view(vim.t.file_tree)
     vim.cmd("Lexplore")
   else
     show_tree(true)
