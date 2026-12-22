@@ -31,13 +31,33 @@ local function check()
     return request("nvim_eval", "v:vim_did_enter") == 1
   end), "Neovim did not start")
 
-  -- Read the signs separately from the filenames that Netrw uses for navigation.
+  -- Decorations must leave the actual Netrw filenames intact.
   local function icon(entry, glyph)
     local buf = request("nvim_eval", "winbufnr(1)")
     local lines = request("nvim_buf_get_lines", buf, 0, -1, false)
     local row = vim.fn.index(lines, (entry:gsub("|", "│"))) + 1
     if row == 0 then row = vim.fn.index(lines, entry) + 1 end
     assert(row > 0, "missing tree entry " .. entry)
+    -- Check the screen as well as the buffer, including every level of indentation.
+    request("nvim_command", "redraw")
+    local screen = request("nvim_call_function", "screenpos", { request("nvim_eval", "win_getid(1)"), row, 1 })
+    local indent = entry:match("^[| ]*")
+    for offset = 0, #indent - 1, 2 do
+      local char = request("nvim_call_function", "screenstring", { screen.row, screen.col + offset })
+      assert(char == "│", "missing continuous guide for " .. entry .. " got " .. char)
+    end
+    if vim.fn.has("nvim-0.10") == 1 then
+      local ns = request("nvim_get_namespaces").DotfilesTree
+      assert(ns, "missing inline icon namespace")
+      local marks = request("nvim_buf_get_extmarks", buf, ns, { row - 1, 0 }, { row - 1, -1 }, { details = true })
+      assert(#marks == 1, "expected one inline icon for " .. entry)
+      local mark = marks[1]
+      local col = #lines[row] - #entry + #indent
+      assert(mark[3] == col and mark[4].virt_text_pos == "inline", "wrong icon position for " .. entry)
+      local text = mark[4].virt_text[1]
+      assert(text[1] == glyph .. " " and text[2] ~= "", "wrong icon for " .. entry)
+      return
+    end
     local signs = request("nvim_call_function", "sign_getplaced", {
       buf, { group = "DotfilesTree", lnum = row },
     })[1].signs
@@ -68,6 +88,11 @@ local function check()
   local editor = request("nvim_eval", "winbufnr(2)")
   local signs = request("nvim_call_function", "sign_getplaced", { editor, { group = "DotfilesTree" } })
   assert(#signs[1].signs == 0, "tree icons leaked into the editor")
+  for name, ns in pairs(request("nvim_get_namespaces")) do
+    if name == "DotfilesTree" or name == "DotfilesTreeGuides" then
+      assert(#request("nvim_buf_get_extmarks", editor, ns, 0, -1, {}) == 0, "tree marks leaked into the editor")
+    end
+  end
   request("nvim_command", "tabnext")
   tree(second)
   request("nvim_command", "tabprevious")
@@ -113,6 +138,11 @@ local function check()
   tree(first, 1)
   request("nvim_command", "wincmd l")
   assert(request("nvim_get_current_line") == "return 42", "lost the original edit")
+
+  request("nvim_command", "wincmd h")
+  request("nvim_command", "normal -")
+  assert(request("nvim_eval", "b:netrw_curdir") == root, "parent navigation failed")
+  icon(vim.fn.fnamemodify(root, ":t") .. "/", "")
 
   -- Netrw uses silent! when unmapping keys, so v:errmsg can contain a stale E31.
   local messages = request("nvim_command_output", "messages")

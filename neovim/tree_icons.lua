@@ -41,12 +41,17 @@ local extensions = {
 
 local api = vim.api
 local group = "DotfilesTree"
+local inline = vim.fn.has("nvim-0.10") == 1
+local icon_ns = api.nvim_create_namespace(group)
+local guide_ns = api.nvim_create_namespace(group .. "Guides")
 
 local function define_icons()
   for name, icon in pairs(icons) do
     local sign = group .. name
     api.nvim_set_hl(0, sign, { fg = icon[2], ctermfg = icon[3] })
-    vim.fn.sign_define(sign, { text = icon[1], texthl = sign })
+    if not inline then
+      vim.fn.sign_define(sign, { text = icon[1], texthl = sign })
+    end
   end
 end
 
@@ -61,24 +66,41 @@ local function icon_for(line, following)
   if name:sub(-1) == "/" then
     -- Top-level entries and folders with visible children get the open glyph.
     local expanded = start == 1 or vim.startswith(following, line:sub(1, start - 1) .. branch)
-    return expanded and "Open" or "Folder"
+    return expanded and "Open" or "Folder", start - 1
   end
   name = name:gsub("%*$", ""):lower()
-  return filenames[name] or extensions[name:match("%.([^.]+)$")] or "File"
+  return filenames[name] or extensions[name:match("%.([^.]+)$")] or "File", start - 1
 end
 
 local function refresh(buf)
   if not api.nvim_buf_is_loaded(buf) then return end
-  vim.fn.sign_unplace(group, { buffer = buf })
+  api.nvim_buf_clear_namespace(buf, guide_ns, 0, -1)
+  if inline then
+    api.nvim_buf_clear_namespace(buf, icon_ns, 0, -1)
+  else
+    vim.fn.sign_unplace(group, { buffer = buf })
+  end
   if vim.bo[buf].filetype ~= "netrw" or vim.b[buf].netrw_liststyle ~= 3 then return end
 
   local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
   local signs = {}
   for row, line in ipairs(lines) do
-    local name = icon_for(line, lines[row + 1] or "")
-    signs[row] = { buffer = buf, group = group, lnum = row, name = group .. name }
+    local name, col = icon_for(line, lines[row + 1] or "")
+    -- Netrw parses its ASCII pipes when resolving paths. Only change their display.
+    if col > 0 and line:sub(1, 1) == "|" then
+      api.nvim_buf_set_extmark(buf, guide_ns, row - 1, 0, {
+        virt_text = { { ("│ "):rep(col / 2), "Directory" } }, virt_text_pos = "overlay",
+      })
+    end
+    if inline then
+      api.nvim_buf_set_extmark(buf, icon_ns, row - 1, col, {
+        virt_text = { { icons[name][1] .. " ", group .. name } }, virt_text_pos = "inline",
+      })
+    else
+      signs[row] = { buffer = buf, group = group, lnum = row, name = group .. name }
+    end
   end
-  vim.fn.sign_placelist(signs)
+  if not inline then vim.fn.sign_placelist(signs) end
 end
 
 define_icons()
