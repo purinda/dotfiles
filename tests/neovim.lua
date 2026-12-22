@@ -132,17 +132,19 @@ local function check()
   drag(25, 35)
   drag(35, 25)
   tree(first)
-  -- Check the rendered background at the end of the row, including on 0.7
-  -- where extmark details omit line_hl_group.
-  local function row_style(name)
+  local function entry_row(name)
     local lines = request("nvim_buf_get_lines", request("nvim_eval", "winbufnr(1)"), 0, -1, false)
     for row, line in ipairs(lines) do
       if vim.endswith(line, name) then
-        local pos = request("nvim_call_function", "screenpos", { request("nvim_eval", "win_getid(1)"), row, 1 })
-        return request("nvim_call_function", "screenattr", { pos.row, 25 })
+        return request("nvim_call_function", "screenpos", { request("nvim_eval", "win_getid(1)"), row, 1 }).row
       end
     end
-    error("missing " .. name)
+  end
+  -- Check the rendered background at the end of the row, including on 0.7
+  -- where extmark details omit line_hl_group.
+  local function row_style(name)
+    local row = assert(entry_row(name), "missing " .. name)
+    return request("nvim_call_function", "screenattr", { row, 25 })
   end
   assert(row_style("first file.lua") ~= row_style("run.py*"), "missing active row background")
   icon("../", "")
@@ -170,6 +172,47 @@ local function check()
   tree(second)
   request("nvim_command", "tabprevious")
   tree(first, 1)
+
+  local function click(row, col)
+    request("nvim_command", "redraw")
+    for _, action in ipairs({ "press", "release" }) do
+      request("nvim_input_mouse", "left", action, "", 0, row - 1, col - 1)
+    end
+    assert(vim.wait(1000, function()
+      local pos = request("nvim_eval", "getmousepos()")
+      return pos.screenrow == row and pos.screencol == col
+    end), "mouse click was not processed")
+  end
+
+  -- A tab click from a focused tree must not activate its selected entry.
+  click(1, 28)
+  assert(request("nvim_eval", "tabpagenr()") == 2, "tree intercepted tab click")
+  tree(second)
+  click(1, 4)
+  tree(first, 1)
+  local folder = assert(entry_row("child/"), "missing child folder")
+  click(folder, 24) -- beyond the name
+  click(18, 8) -- below the last entry
+  assert(not entry_row("third.lua"), "blank space expanded a folder")
+  assert(request("nvim_eval", "tabpagenr('$')") == 2, "blank space opened a file")
+  click(2, 32) -- editor
+  tree(first)
+  -- Keep these consecutive clicks inside Neovim's multiple-click interval.
+  request("nvim_command", "set mousetime=1000")
+  click(folder, 8)
+  assert(entry_row("third.lua"), "first click from editor did not expand folder")
+  click(folder, 8)
+  assert(not entry_row("third.lua"), "click did not collapse folder")
+  click(folder, 8)
+  request("nvim_command", "set mousetime&")
+  click(assert(entry_row("third.lua"), "rapid click did not reopen folder"), 12)
+  assert(request("nvim_eval", "tabpagenr('$')") == 3, "file click did not open exactly one tab")
+  tree(nested, 2, root .. "/one folder", "| | third.lua")
+  request("nvim_command", "tabclose")
+  request("nvim_command", "tabfirst")
+  tree(first, 1)
+  click(folder, 8)
+
   request("nvim_command", "normal " .. string.char(2)) -- Ctrl+B
   assert(request("nvim_eval", "winnr('$')") == 1, "toggle did not close the tree")
   request("nvim_command", "tabnext")
@@ -278,6 +321,16 @@ local function check()
   assert(topline() == top, "returning to the original tab lost the scroll position")
   request("nvim_command", "tabnext")
   active("| | item40.lua")
+
+  -- The first click from the editor must use the visible row, even after scrolling.
+  click(assert(entry_row("item41.lua"), "missing adjacent file"), 13)
+  tree(root .. "/long/sub/item41.lua", 2, root .. "/long", "| | item41.lua", 37)
+  assert(topline() == top, "file click scrolled the sidebar")
+  request("nvim_command", "wincmd h")
+  request("nvim_command", "normal! gg")
+  request("nvim_command", "redraw")
+  click(assert(entry_row("../"), "missing parent entry"), 3)
+  assert(request("nvim_eval", "b:netrw_curdir") == root, "parent click failed")
 
   -- Netrw uses silent! when unmapping keys, so v:errmsg can contain a stale E31.
   local messages = request("nvim_command_output", "messages")

@@ -54,21 +54,42 @@ local function contains(root, file)
   return root and vim.startswith(file, root:gsub("/?$", "/"))
 end
 
--- Netrw consumes pending drag events in its click handler. Pass divider
--- presses to Neovim and keep the normal Netrw action for listing clicks.
+local function on_tree_entry()
+  local mouse = vim.fn.getmousepos()
+  if mouse.winid ~= vim.t.file_tree or mouse.winrow <= 0 or mouse.line <= 0 or not tree_open() then
+    return false -- editor, tabline, status line or divider
+  end
+
+  -- Below the listing getmousepos() reports the last line. To the right of
+  -- an entry it reports a byte column past the end of the name.
+  local buf = api.nvim_win_get_buf(mouse.winid)
+  local line = api.nvim_buf_get_lines(buf, mouse.line - 1, mouse.line, false)[1]
+  return line and mouse.column <= #line
+    and vim.fn.screenpos(mouse.winid, mouse.line, mouse.column).row == mouse.screenrow
+end
+
+-- Mouse mappings run in the focused buffer, even when clicking another pane.
+-- Let Neovim place the cursor first, then use the tree's existing Enter mapping.
+vim.keymap.set("n", "<LeftMouse>", function()
+  return on_tree_entry() and "<LeftMouse><CR>" or "<LeftMouse>"
+end, { expr = true, remap = true, silent = true })
+
+-- Netrw recreates a buffer-local click mapping on every folder refresh.
+-- Remove it only in the sidebar so both panes use the same handler.
 local function map_tree_mouse()
   if api.nvim_get_current_win() ~= vim.t.file_tree then return end
   if vim.fn.maparg("<LeftMouse>", "n") ~= "<Plug>NetrwLeftmouse" then return end
-  vim.keymap.set("n", "<LeftMouse>", function()
-    local mouse = vim.fn.getmousepos()
-    if mouse.winid == vim.t.file_tree and mouse.wincol > api.nvim_win_get_width(mouse.winid) then
-      return "<LeftMouse>"
-    end
-    return "<Plug>NetrwLeftmouse"
-  end, { buffer = true, expr = true, silent = true })
+  vim.keymap.del("n", "<LeftMouse>", { buffer = true })
+
+  -- Rapid clicks on a folder should toggle it each time. Netrw normally
+  -- treats the second click as a request to browse the parent directory.
+  for _, key in ipairs({ "<2-LeftMouse>", "<3-LeftMouse>", "<4-LeftMouse>" }) do
+    vim.keymap.set("n", key, function()
+      return on_tree_entry() and "<CR>" or key
+    end, { buffer = true, expr = true, remap = true, silent = true })
+  end
 end
 
--- Netrw recreates its mappings whenever a folder is expanded.
 api.nvim_create_autocmd("FileType", {
   group = group, pattern = "netrw", callback = map_tree_mouse,
 })

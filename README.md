@@ -33,8 +33,9 @@ Collapsed folders summarise changes at every depth. Expand a folder to see which
 | `Ctrl+B` | Toggle the sidebar |
 | Drag the vertical divider in Normal mode | Resize the sidebar. New tabs inherit its width. |
 | `Ctrl+W`, then `h` or `l` | Move between the tree and editor |
-| `Enter` | Expand a folder, collapse it or open a file in a new tab |
+| Click a tree entry or press `Enter` | Expand or collapse a folder, or open a file in a new tab |
 | `-` or `../` | Browse the parent directory |
+| Click a tab | Switch to that tab |
 | `gt` / `gT` | Next or previous tab |
 | `:q` | Quit the file and close its sidebar if it's the last editor in the tab |
 
