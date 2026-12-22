@@ -10,10 +10,11 @@ Claude Code.
 
 Open a file with `nvim` and the [Netrw sidebar](neovim/init.lua) shows its
 directory on the left. The editor keeps keyboard focus and the tree takes up a
-quarter of the window. Press Enter on another file to open it in a new tab
-and keep your original edits in place.
+quarter of the window. A blue row with a bold filename marks the file you're
+editing, even as you move the cursor through the tree. Press Enter on another
+file to open it in a new tab. The highlight follows the active tab.
 
-![Neovim editing detect.sh with branches connecting the expanded Bluefin, macOS and Ubuntu folders to their files](docs/images/neovim.png)
+![Neovim editing detect.sh with its filename highlighted in blue below the expanded Bluefin, macOS and Ubuntu folders](docs/images/neovim.png)
 
 [Custom Lua](neovim/tree_icons.lua) draws `├──` for entries with siblings below
 and `└──` for the last entry in each folder. Neovim 0.10 and newer show
