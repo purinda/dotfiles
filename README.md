@@ -13,12 +13,13 @@ directory on the left. The editor keeps keyboard focus and the tree takes up a
 quarter of the window. Press Enter on another file to open it in a new tab
 and keep your original edits in place.
 
-![Neovim editing the installer with two tabs, continuous tree guides and icons beside the files in the expanded neovim folder](docs/images/neovim.png)
+![Neovim editing detect.sh with branches connecting the expanded Bluefin, macOS and Ubuntu folders to their files](docs/images/neovim.png)
 
-[Custom Lua](neovim/tree_icons.lua) draws continuous guides and coloured
-Nerd Font icons without changing the filenames that Netrw uses for navigation.
-Neovim 0.10 and newer show each icon beside its name. Older supported versions
-use the left sign column. Unknown file types get a generic icon.
+[Custom Lua](neovim/tree_icons.lua) draws `├──` for entries with siblings below
+and `└──` for the last entry in each folder. Neovim 0.10 and newer show
+coloured Nerd Font icons beside each name. Older supported versions use
+compact `├─` and `└─` branches with icons in the left sign column.
+Unknown file types get a generic icon.
 
 | Normal mode | Action |
 | --- | --- |
