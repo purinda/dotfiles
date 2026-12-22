@@ -31,7 +31,7 @@ Collapsed folders summarise changes at every depth. Expand a folder to see which
 | Control | Action |
 | --- | --- |
 | `Ctrl+B` | Toggle the sidebar |
-| Drag the vertical divider in Normal mode | Resize the sidebar |
+| Drag the vertical divider in Normal mode | Resize the sidebar. New tabs inherit its width. |
 | `Ctrl+W`, then `h` or `l` | Move between the tree and editor |
 | `Enter` | Expand a folder, collapse it or open a file in a new tab |
 | `-` or `../` | Browse the parent directory |

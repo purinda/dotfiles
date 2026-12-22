@@ -36,16 +36,16 @@ api.nvim_create_autocmd("TabLeave", {
   end,
 })
 
--- Netrw opens a blank tab before loading the selected file. Only inherit a
--- view when the new tab came from the sidebar, not from an editor or -p.
+-- Width follows the source tab. Only tabs opened from the sidebar also
+-- inherit its directory, expanded folders and scroll position.
 api.nvim_create_autocmd("TabNew", {
   group = group,
   callback = function()
-    if vim.bo.filetype ~= "netrw" then return end
     local prev = vim.fn.tabpagenr("#")
     local win = vim.fn.gettabvar(prev, "file_tree")
     if win == vim.fn.win_getid(1, prev) and api.nvim_win_is_valid(win) then
-      vim.t.inherited_tree = tree_view(win)
+      vim.t.inherited_width = api.nvim_win_get_width(win)
+      if vim.bo.filetype == "netrw" then vim.t.inherited_tree = tree_view(win) end
     end
   end,
 })
@@ -53,6 +53,25 @@ api.nvim_create_autocmd("TabNew", {
 local function contains(root, file)
   return root and vim.startswith(file, root:gsub("/?$", "/"))
 end
+
+-- Netrw consumes pending drag events in its click handler. Pass divider
+-- presses to Neovim and keep the normal Netrw action for listing clicks.
+local function map_tree_mouse()
+  if api.nvim_get_current_win() ~= vim.t.file_tree then return end
+  if vim.fn.maparg("<LeftMouse>", "n") ~= "<Plug>NetrwLeftmouse" then return end
+  vim.keymap.set("n", "<LeftMouse>", function()
+    local mouse = vim.fn.getmousepos()
+    if mouse.winid == vim.t.file_tree and mouse.wincol > api.nvim_win_get_width(mouse.winid) then
+      return "<LeftMouse>"
+    end
+    return "<Plug>NetrwLeftmouse"
+  end, { buffer = true, expr = true, silent = true })
+end
+
+-- Netrw recreates its mappings whenever a folder is expanded.
+api.nvim_create_autocmd("FileType", {
+  group = group, pattern = "netrw", callback = map_tree_mouse,
+})
 
 local function show_tree(manual)
   if vim.t.tree_hidden or vim.bo.buftype ~= "" or vim.bo.filetype == "netrw" then
@@ -84,7 +103,10 @@ local function show_tree(manual)
       saved = tree_view(win)
     end
   else
-    vim.fn["netrw#Lexplore"](25, 0, saved and saved.root or dir)
+    -- Netrw interprets negative sizes as columns and positive sizes as percentages.
+    local size = vim.t.inherited_width and -vim.t.inherited_width or 25
+    vim.fn["netrw#Lexplore"](size, 0, saved and saved.root or dir)
+    vim.t.inherited_width = nil
     win = vim.fn.win_getid(1)
     vim.t.file_tree = win
   end
@@ -96,6 +118,7 @@ local function show_tree(manual)
     end)
   end
   local buf = api.nvim_win_get_buf(win)
+  api.nvim_win_call(win, map_tree_mouse)
   vim.w[win].tree_position = nil
   vim.b[buf].dotfiles_tree_owner = win
   -- Opening the tree inside an autocmd can skip Netrw's FileType event.
@@ -122,6 +145,7 @@ vim.keymap.set("n", "<C-b>", function()
   vim.t.tree_hidden = tree_open()
   if vim.t.tree_hidden then
     vim.t.inherited_tree = tree_view(vim.t.file_tree)
+    vim.t.inherited_width = api.nvim_win_get_width(vim.t.file_tree)
     vim.cmd("Lexplore")
   else
     show_tree(true)
