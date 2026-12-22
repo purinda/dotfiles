@@ -10,9 +10,12 @@ end
 
 local api = vim.api
 local group = api.nvim_create_augroup("FileTree", {})
--- Resolve the installed init.lua symlink so its companion stays in the repo.
+-- Resolve the installed init.lua symlink so its companions stay in the repo.
 local source = vim.fn.resolve(debug.getinfo(1, "S").source:sub(2))
-local attach_icons = dofile(vim.fn.fnamemodify(source, ":p:h") .. "/tree_icons.lua")
+local function load_module(name) return dofile(vim.fn.fnamemodify(source, ":p:h") .. "/" .. name .. ".lua") end
+load_module("syntax")
+load_module("appearance")
+local attach_icons = load_module("tree_icons")
 
 local function tree_open()
   return vim.t.file_tree == vim.fn.win_getid(1) and vim.fn.getwinvar(1, "&filetype") == "netrw"
