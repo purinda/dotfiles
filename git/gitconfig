@@ -15,7 +15,7 @@
     st = status
     lg = log --graph --pretty=format:'%Cred%h%Creset -%C(green)%d%Creset %s %Cgreen(%cr) %C(blue)<%an>%Creset' --abbrev-commit --date=relative
     ll = !git lg -n 30
-    me = !git lg --author=tquilkey
+    me = "!git lg --author=\"$(git config user.name)\""
     wk = !git me --since='+7 days'
     alias = !git config --list | grep 'alias\\.' | sed 's/alias\\.\\([^=]*\\)=\\(.*\\)/\\1\\ => \\2/' | sort
     uf = !git checkout $(git status | grep modified | awk '{print $3}')
